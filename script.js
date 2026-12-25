@@ -1,4 +1,3 @@
-
 import { Client, Databases, Account, Storage, Functions, ID, Query, Permission, Role } from "https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm";
 
 const client = new Client()
@@ -36,6 +35,14 @@ const cleanPhone = p => {
   if (n.startsWith("0")) n = "249" + n.slice(1);
   return n;
 };
+// is_active عمود عام يحدده السيرفر. balance القديم بيشتغل لحدي ما ينحذف
+const hasCredit = m => m.is_active ?? (m.balance == null || Number(m.balance) > 0);
+// الرصيد من السيرفر، ولو السيرفر لسه قديم بناخده من سجل التاجر
+let myBalance = null;
+async function loadWallet() {
+  try { myBalance = (await callFn({ action: "myWallet" })).balance; }
+  catch (e) { myBalance = myMerchant?.balance ?? null; }
+}
 const discountOf = p => Number(p.old_price) > Number(p.price) ? Math.round((1 - p.price / p.old_price) * 100) : 0;
 const discountBadge = p => discountOf(p) ? `<span style="background:#c0392b;color:#fff;font-size:12px;font-weight:bold;padding:3px 8px;border-radius:20px">خصم ${discountOf(p)}%</span> <s style="color:#999;font-size:14px">${money(p.old_price)}</s>` : "";
 
@@ -108,8 +115,8 @@ function merchantHome() {
     showAuth(`<p style="color:#063F3C">دخلت، لكن ما لقينا متجر مربوط بحسابك.</p><button id="doLogout" style="${btn2}">تسجيل الخروج</button>`);
   } else {
     const approved = (myMerchant.status || "").trim() === "approved";
-    const lowBalance = approved && Number(myMerchant.balance || 0) <= 0;
-    showAuth(`<p style="font-size:18px;color:#063F3C"><b>${esc(myMerchant.name)}</b> • ${esc(myMerchant.city || "")}</p><p style="color:#555">${approved ? "✅ متجرك موافق عليهو وشغال" : "⏳ متجرك في انتظار الموافقة"}</p><p style="color:#555">رصيدك: <b>${money(myMerchant.balance)} جنيه</b></p>${lowBalance ? `<p style="color:#c0392b">⚠️ رصيدك خلص، منتجاتك ما حتظهر للزبائن لحدي ما تشحن</p>` : ""}${approved ? `<button id="goAddProduct" style="${btn}">➕ إضافة منتج</button><button id="goMyProducts" style="${btn2}">📦 منتجاتي</button><button id="goOrders" style="${btn2}">🧾 طلباتي وتأكيدها</button>` : ""}<button id="doLogout" style="${btn2}">تسجيل الخروج</button>`);
+    const lowBalance = approved && !(myBalance == null ? hasCredit(myMerchant) : Number(myBalance) > 0);
+    showAuth(`<p style="font-size:18px;color:#063F3C"><b>${esc(myMerchant.name)}</b> • ${esc(myMerchant.city || "")}</p><p style="color:#555">${approved ? "✅ متجرك موافق عليهو وشغال" : "⏳ متجرك في انتظار الموافقة"}</p><p style="color:#555">رصيدك: <b>${myBalance == null ? "—" : money(myBalance) + " جنيه"}</b></p>${lowBalance ? `<p style="color:#c0392b">⚠️ رصيدك خلص، منتجاتك ما حتظهر للزبائن لحدي ما تشحن</p>` : ""}${approved ? `<button id="goAddProduct" style="${btn}">➕ إضافة منتج</button><button id="goMyProducts" style="${btn2}">📦 منتجاتي</button><button id="goOrders" style="${btn2}">🧾 طلباتي وتأكيدها</button>` : ""}<button id="doLogout" style="${btn2}">تسجيل الخروج</button>`);
     if (approved) {
       document.getElementById("goAddProduct").onclick = () => productForm(null);
       document.getElementById("goMyProducts").onclick = showMyProducts;
@@ -274,6 +281,8 @@ async function loadMe() {
     currentUser = await account.get();
     const res = await databases.listDocuments(DB, "merchants", [Query.equal("user_id", currentUser.$id)]);
     myMerchant = res.documents[0] || null;
+    myBalance = null;
+    if (myMerchant) await loadWallet();
     merchantBtn.textContent = myMerchant ? "🏪 " + myMerchant.name : "🏪 حسابي";
   } catch (e) { currentUser = null; myMerchant = null; }
 }
@@ -332,7 +341,7 @@ function drawCart() {
     const total = list.reduce((s, i) => s + i.price * i.qty, 0);
     return `<div style="margin-bottom:22px"><b style="color:#063F3C">🏪 ${esc(list[0].merchant || "تاجر سوقنا")}</b><div style="margin-top:10px">` +
     list.map(i => `<div style="background:#fff;border-radius:14px;padding:12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center"><div><b style="color:#063F3C">${esc(i.name)}</b><br><span style="color:#C9A227;font-weight:bold">${money(i.price * i.qty)} جنيه</span></div><div style="display:flex;gap:10px;align-items:center;font-size:18px"><button onclick="changeQty('${i.id}',1)" style="width:32px;height:32px;border-radius:50%;border:0;background:#EAF3F1">+</button><b>${i.qty}</b><button onclick="changeQty('${i.id}',-1)" style="width:32px;height:32px;border-radius:50%;border:0;background:#EAF3F1">−</button></div></div>`).join("") +
-    `</div><div style="font-weight:bold;color:#063F3C;margin:10px 0">المجموع: ${money(total)} جنيه</div><button onclick="checkout('${key}')" style="background:#25D366;color:#fff;border:0;width:100%;padding:14px;border-radius:12px;font-size:16px;font-weight:bold;font-family:Tahoma,Arial">اطلب واتساب</button></div>`;
+    `</div><div style="font-weight:bold;color:#063F3C;margin:10px 0">المجموع: ${money(total)} جنيه</div><button onclick="checkout('${key}', this)" style="background:#25D366;color:#fff;border:0;width:100%;padding:14px;border-radius:12px;font-size:16px;font-weight:bold;font-family:Tahoma,Arial">اطلب واتساب</button></div>`;
   }).join("");
 }
 
@@ -365,7 +374,7 @@ function draw() {
   const q = input.value.trim();
   const list = products.filter(p => {
     const m = merchants[p.merchant_id];
-    const ok = m && (m.status || "").trim() === "approved" && Number(m.balance || 0) > 0;
+    const ok = m && (m.status || "").trim() === "approved" && hasCredit(m);
     const hay = [p.name, p.description, p.category, m?.name, m?.city].join(" ");
     return ok && p.is_available !== false && (!cat || p.category === cat) && hay.includes(q);
   });
@@ -407,7 +416,9 @@ try {
   status.textContent = "في خطأ: " + e.message;
 }
 
-window.checkout = async mid => {
+let ordering = false;
+window.checkout = async (mid, button) => {
+  if (ordering) return;
   const items = cart.filter(i => i.merchant_id === mid);
   if (!items.length) return;  const customer_name = (prompt("اسمك شنو؟", localStorage.getItem("souqna_name") || "") || "").trim().slice(0, 60);
   if (!customer_name) return alert("اكتب اسمك عشان التاجر يعرف الطلب من منو");
@@ -415,6 +426,8 @@ window.checkout = async mid => {
   const customer_phone = cleanPhone(prompt("رقم تلفونك؟", localStorage.getItem("souqna_phone") || "") || "");
   if (customer_phone.length < 10) return alert("اكتب رقم تلفون صاح عشان التاجر يتواصل معاك");
   localStorage.setItem("souqna_phone", customer_phone);
+  ordering = true;
+  if (button) { button.disabled = true; button.textContent = "جاري إرسال الطلب..."; }
   try {
     const r = await callFn({
       action: "createOrder", customer_name, customer_phone,
@@ -424,9 +437,12 @@ window.checkout = async mid => {
     saveCart(); drawCart();
     drawer.style.display = "none";
     const msg = `طلب جديد من سوقنا\nالزبون: ${customer_name}\nالتلفون: ${customer_phone}\nالمتجر: ${r.merchant_name}\n${r.lines.join("\n")}\nالمجموع: ${money(r.total)} جنيه`;
-    window.open(`https://wa.me/${cleanPhone(r.whatsapp)}?text=${encodeURIComponent(msg)}`);
+    location.href = `https://wa.me/${cleanPhone(r.whatsapp)}?text=${encodeURIComponent(msg)}`;
   } catch (e) {
     alert("الطلب ما اتسجل في النظام: " + e.message);
+    if (button) { button.disabled = false; button.textContent = "اطلب واتساب"; }
+  } finally {
+    ordering = false;
   }
 };
 // ===== لوحة الأدمن =====
@@ -450,7 +466,7 @@ async function showAdmin() {
         const st = (m.status || "").trim();
         return `<div style="background:#fff;border-radius:14px;padding:14px;margin-bottom:12px">
           <b style="color:#063F3C">${esc(m.name)}</b> <span style="color:#999;font-size:13px">• ${esc(m.city || "")}</span>
-          <p style="color:#555;margin:6px 0">الحالة: ${st === "approved" ? "✅ موافق" : st === "suspended" ? "⛔ موقوف" : "⏳ منتظر"} • الرصيد: <b>${money(m.balance)} جنيه</b> • العمولة: ${m.commission_rate ?? 5}%</p>
+          <p style="color:#555;margin:6px 0">الحالة: ${st === "approved" ? "✅ موافق" : st === "suspended" ? "⛔ موقوف" : "⏳ منتظر"} • الرصيد: <b>${money(m.balance)} جنيه</b> • العمولة: ${m.commission_rate ?? 3}%</p>
           <p style="color:#555;margin:6px 0">واتساب: <a href="https://wa.me/${cleanPhone(m.whatsapp || m.phone)}" target="_blank" rel="noopener" style="color:#25D366;font-weight:bold">${esc(m.phone || "")}</a></p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
             ${st !== "approved" ? `<button data-approve="${m.$id}" style="flex:1;border:0;background:#063F3C;color:#fff;border-radius:10px;padding:11px;font-weight:bold;font-family:Tahoma,Arial">✅ موافقة</button>` : `<button data-suspend="${m.$id}" style="flex:1;border:1px solid #c0392b;background:#fff;color:#c0392b;border-radius:10px;padding:11px;font-weight:bold;font-family:Tahoma,Arial">⛔ إيقاف</button>`}
@@ -474,7 +490,9 @@ async function showAdmin() {
       if (amount) update(b.dataset.charge, { add_balance: amount }, "💰 اتشحن " + money(amount) + " جنيه");
     });
     authBox.querySelectorAll("[data-rate]").forEach(b => b.onclick = () => {
-      const rate = Number(prompt("عمولة " + b.dataset.name + " كم في المية؟", "5"));
+      const answer = prompt("عمولة " + b.dataset.name + " كم في المية؟", "3");
+      if (answer === null || !answer.trim()) return;
+      const rate = Number(answer);
       if (rate >= 0 && rate <= 50) update(b.dataset.rate, { commission_rate: rate }, "٪ بقت العمولة " + rate + "%");
     });
   } catch (e) { alert("ما قدرنا نفتح لوحة الأدمن: " + e.message); }
