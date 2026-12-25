@@ -28,3 +28,5 @@ h1 { display: none; }
 #products > div { background: #fff; border-radius: 18px; padding: 18px 12px; box-shadow: 0 3px 12px rgba(6,63,60,.08); text-align: center; color: #063F3C; box-sizing: border-box; }
 #products > div:not(:has(img))::before { content: "🛍️"; display: flex; align-items: center; justify-content: center; height: 90px; background: #EAF3F1; border-radius: 14px; font-size: 44px; margin-bottom: 12px; }
 #products button { width: 100%; padding: 10px; border: 0; border-radius: 12px; font-weight: bold; margin-top: 10px; background: #063F3C; color: #fff; font-size: 15px; }
+#merchantBtn{bottom:88px!important}
+#adminBtn{bottom:148px!important}
