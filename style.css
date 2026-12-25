@@ -1,0 +1,30 @@
+body {
+  margin: 0;
+  background: #FFF9EF;
+  font-family: Tahoma, Arial, sans-serif;
+}
+h1 { display: none; }
+
+.souqna-top { background: #FFF9EF; padding: 16px; }
+.top-row { display: flex; justify-content: space-between; align-items: center; }
+.location { color: #063F3C; font-size: 13px; font-weight: bold; }
+.logo { display: flex; align-items: center; gap: 8px; color: #063F3C; }
+.logo-icon { background: #063F3C; color: #fff; width: 42px; height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+.logo strong { display: block; font-size: 24px; line-height: 1; }
+.logo small { color: #C9A227; letter-spacing: 3px; font-size: 10px; font-weight: bold; }
+.bell { background: #fff; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+
+.search-box { background: #fff; border: 1px solid #E8DCC3; border-radius: 16px; padding: 12px 14px; display: flex; gap: 10px; margin-top: 16px; }
+.search-box input { border: 0; outline: 0; width: 100%; font-size: 16px; background: transparent; }
+
+.categories { display: flex; justify-content: space-between; margin-top: 18px; text-align: center; }
+.cat { cursor: pointer; }
+.cat span { background: #EAF3F1; width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 26px; margin: auto; }
+.cat p { margin: 6px 0 0; color: #063F3C; font-size: 13px; font-weight: bold; }
+
+#status { text-align: center; color: #063F3C; font-weight: bold; margin: 6px 0 12px; }
+
+#products { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 16px 30px; }
+#products > div { background: #fff; border-radius: 18px; padding: 18px 12px; box-shadow: 0 3px 12px rgba(6,63,60,.08); text-align: center; color: #063F3C; box-sizing: border-box; }
+#products > div:not(:has(img))::before { content: "🛍️"; display: flex; align-items: center; justify-content: center; height: 90px; background: #EAF3F1; border-radius: 14px; font-size: 44px; margin-bottom: 12px; }
+#products button { width: 100%; padding: 10px; border: 0; border-radius: 12px; font-weight: bold; margin-top: 10px; background: #063F3C; color: #fff; font-size: 15px; }
