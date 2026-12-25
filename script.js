@@ -52,7 +52,7 @@ function showToast(msg) {
 
 const merchantBtn = document.createElement("button");
 merchantBtn.textContent = "🏪 أنا تاجر";
-merchantBtn.style.cssText = "position:fixed;bottom:18px;left:18px;z-index:190;background:#063F3C;color:#fff;border:0;padding:13px 18px;border-radius:30px;font-size:15px;font-weight:bold;font-family:Tahoma,Arial";
+merchantBtn.style.cssText = "position:fixed;bottom:88px;left:18px;z-index:190;background:#063F3C;color:#fff;border:0;padding:13px 18px;border-radius:30px;font-size:15px;font-weight:bold;font-family:Tahoma,Arial";
 document.body.appendChild(merchantBtn);
 
 const authBox = document.createElement("div");
