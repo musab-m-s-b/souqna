@@ -1,0 +1,482 @@
+
+import { Client, Databases, Account, Storage, Functions, ID, Query, Permission, Role } from "https://cdn.jsdelivr.net/npm/appwrite@16.0.2/+esm";
+
+const client = new Client()
+  .setEndpoint("https://fra.cloud.appwrite.io/v1")
+  .setProject("6b28fc320004d0ac395c");
+const databases = new Databases(client);
+const account = new Account(client);
+const storage = new Storage(client);
+const functions = new Functions(client);
+const DB = "6b2901c7000d70cb849b";
+const BUCKET = "images";
+const FUNCTION_ID = "6b2c0d46003594b19c3e";
+async function callFn(body) {
+  const ex = await functions.createExecution(FUNCTION_ID, JSON.stringify(body), false);
+  let data = {};
+  try { data = JSON.parse(ex.responseBody || "{}"); } catch (e) {}
+  if (!data.ok) throw new Error(data.error || "السيرفر ما رد صاح");
+  return data;
+}
+
+const status = document.getElementById("status");
+const box = document.getElementById("products");
+const input = document.querySelector(".search-box input");
+const cartCount = document.getElementById("cartCount");
+
+let products = [], merchants = {}, cat = "";
+let cart = JSON.parse(localStorage.getItem("souqna_cart") || "[]");
+let currentUser = null, myMerchant = null;
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = n => Number(n || 0).toLocaleString("en-US");
+const imgOf = p => p.image_id || p.image || p.image_url || p.img || "";
+const cleanPhone = p => {
+  let n = String(p || "").replace(/\D/g, "");
+  if (n.startsWith("0")) n = "249" + n.slice(1);
+  return n;
+};
+const discountOf = p => Number(p.old_price) > Number(p.price) ? Math.round((1 - p.price / p.old_price) * 100) : 0;
+const discountBadge = p => discountOf(p) ? `<span style="background:#c0392b;color:#fff;font-size:12px;font-weight:bold;padding:3px 8px;border-radius:20px">خصم ${discountOf(p)}%</span> <s style="color:#999;font-size:14px">${money(p.old_price)}</s>` : "";
+
+const toast = document.createElement("div");
+toast.style.cssText = "display:none;position:fixed;bottom:84px;right:50%;transform:translateX(50%);background:#063F3C;color:#fff;padding:12px 20px;border-radius:30px;z-index:300;font-family:Tahoma,Arial;font-size:15px;box-shadow:0 6px 20px rgba(0,0,0,.25);white-space:nowrap";
+document.body.appendChild(toast);
+let toastTimer;
+function showToast(msg) {
+  toast.textContent = msg;
+  toast.style.display = "block";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.style.display = "none", 2200);
+}
+
+const merchantBtn = document.createElement("button");
+merchantBtn.textContent = "🏪 أنا تاجر";
+merchantBtn.style.cssText = "position:fixed;bottom:18px;left:18px;z-index:190;background:#063F3C;color:#fff;border:0;padding:13px 18px;border-radius:30px;font-size:15px;font-weight:bold;font-family:Tahoma,Arial";
+document.body.appendChild(merchantBtn);
+
+const authBox = document.createElement("div");
+authBox.style.cssText = "display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:210;font-family:Tahoma,Arial";
+document.body.appendChild(authBox);
+
+const inp = "width:100%;box-sizing:border-box;padding:13px;margin:6px 0;border:1px solid #ddd;border-radius:12px;font-size:15px;font-family:Tahoma,Arial";
+const btn = "width:100%;padding:14px;margin-top:10px;border:0;border-radius:12px;background:#063F3C;color:#fff;font-size:16px;font-weight:bold;font-family:Tahoma,Arial";
+const btn2 = "width:100%;padding:12px;margin-top:8px;border:1px solid #063F3C;border-radius:12px;background:#fff;color:#063F3C;font-size:15px;font-weight:bold;font-family:Tahoma,Arial";
+const btnDanger = "width:100%;padding:12px;margin-top:8px;border:1px solid #c0392b;border-radius:12px;background:#fff;color:#c0392b;font-size:15px;font-weight:bold;font-family:Tahoma,Arial";
+
+function showAuth(html) {
+  authBox.innerHTML = `<div style="position:absolute;bottom:0;right:0;left:0;background:#FFF9EF;border-radius:22px 22px 0 0;padding:20px;max-height:88%;overflow:auto" dir="rtl"><div style="display:flex;justify-content:space-between"><strong style="font-size:20px;color:#063F3C">🏪 حساب التاجر</strong><span id="closeAuth" style="font-size:22px;cursor:pointer">✕</span></div><div style="margin-top:12px">${html}</div></div>`;
+  authBox.style.display = "block";
+  document.getElementById("closeAuth").onclick = () => authBox.style.display = "none";
+}
+authBox.addEventListener("click", e => { if (e.target === authBox) authBox.style.display = "none"; });
+
+function loginForm() {
+  showAuth(`<input id="aEmail" type="email" placeholder="الإيميل" style="${inp}"><input id="aPass" type="password" placeholder="كلمة السر" style="${inp}"><button id="doLogin" style="${btn}">تسجيل الدخول</button><button id="goRegister" style="${btn2}">ما عندي حساب، سجل متجري</button>`);
+  document.getElementById("goRegister").onclick = registerForm;
+  document.getElementById("doLogin").onclick = async e => {
+    e.target.disabled = true;
+    try {
+      await account.createEmailPasswordSession(document.getElementById("aEmail").value.trim(), document.getElementById("aPass").value);
+      await loadMe(); merchantHome();
+    } catch (err) { alert("ما قدرنا ندخلك: " + err.message); e.target.disabled = false; }
+  };
+}
+
+function registerForm() {
+  showAuth(`<input id="rStore" maxlength="60" placeholder="اسم المتجر" style="${inp}"><input id="rCity" maxlength="60" placeholder="المدينة / الحي" style="${inp}"><input id="rPhone" type="tel" placeholder="رقم الواتساب 2499xxxxxxxx" style="${inp}"><input id="rEmail" type="email" placeholder="الإيميل" style="${inp}"><input id="rPass" type="password" placeholder="كلمة السر، 8 حروف على الأقل" style="${inp}"><button id="doRegister" style="${btn}">سجل متجري</button><button id="goLogin" style="${btn2}">عندي حساب أصلاً</button>`);
+  document.getElementById("goLogin").onclick = loginForm;
+  document.getElementById("doRegister").onclick = async e => {
+    const store = document.getElementById("rStore").value.trim();
+    const city = document.getElementById("rCity").value.trim();
+    const phone = cleanPhone(document.getElementById("rPhone").value);
+    const email = document.getElementById("rEmail").value.trim();
+    const pass = document.getElementById("rPass").value;
+    if (!store || !city || phone.length < 10 || !email.includes("@") || pass.length < 8) return alert("املأ كل الخانات صاح، وكلمة السر 8 حروف على الأقل");
+    e.target.disabled = true;
+    try {
+      await account.create(ID.unique(), email, pass, store);
+      await account.createEmailPasswordSession(email, pass);
+      await callFn({ action: "registerMerchant", name: store, city, phone });
+      await loadMe(); merchantHome();
+    } catch (err) { alert("ما قدرنا نسجلك: " + err.message); e.target.disabled = false; }
+  };
+}
+
+function merchantHome() {
+  if (!myMerchant) {
+    showAuth(`<p style="color:#063F3C">دخلت، لكن ما لقينا متجر مربوط بحسابك.</p><button id="doLogout" style="${btn2}">تسجيل الخروج</button>`);
+  } else {
+    const approved = (myMerchant.status || "").trim() === "approved";
+    const lowBalance = approved && Number(myMerchant.balance || 0) <= 0;
+    showAuth(`<p style="font-size:18px;color:#063F3C"><b>${esc(myMerchant.name)}</b> • ${esc(myMerchant.city || "")}</p><p style="color:#555">${approved ? "✅ متجرك موافق عليهو وشغال" : "⏳ متجرك في انتظار الموافقة"}</p><p style="color:#555">رصيدك: <b>${money(myMerchant.balance)} جنيه</b></p>${lowBalance ? `<p style="color:#c0392b">⚠️ رصيدك خلص، منتجاتك ما حتظهر للزبائن لحدي ما تشحن</p>` : ""}${approved ? `<button id="goAddProduct" style="${btn}">➕ إضافة منتج</button><button id="goMyProducts" style="${btn2}">📦 منتجاتي</button><button id="goOrders" style="${btn2}">🧾 طلباتي وتأكيدها</button>` : ""}<button id="doLogout" style="${btn2}">تسجيل الخروج</button>`);
+    if (approved) {
+      document.getElementById("goAddProduct").onclick = () => productForm(null);
+      document.getElementById("goMyProducts").onclick = showMyProducts;
+      document.getElementById("goOrders").onclick = showOrders;
+    }
+  }
+  document.getElementById("doLogout").onclick = async () => {
+    await account.deleteSession("current");
+    currentUser = null; myMerchant = null;
+    merchantBtn.textContent = "🏪 أنا تاجر";
+    authBox.style.display = "none";
+  };
+}
+
+async function compressImage(file) {
+  if (file.size < 300000) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", 0.8));
+    return blob ? new File([blob], "product.jpg", { type: "image/jpeg" }) : file;
+  } catch (e) { return file; }
+}
+
+function productForm(p) {
+  const editing = !!p;
+  const cats = [...new Set(products.map(x => x.category).filter(Boolean))];
+  showAuth(`
+    <p style="font-size:18px;color:#063F3C"><b>${editing ? "✏️ تعديل منتج" : "➕ منتج جديد"}</b></p>
+    <input id="pName" maxlength="80" placeholder="اسم المنتج" value="${esc(p?.name || "")}" style="${inp}">
+    <input id="pPrice" type="number" min="1" placeholder="السعر بالجنيه" value="${esc(p?.price ?? "")}" style="${inp}">
+    <input id="pOldPrice" type="number" min="0" placeholder="السعر قبل الخصم (اختياري)" value="${esc(p?.old_price || "")}" style="${inp}">
+    <input id="pCategory" maxlength="40" list="catList" placeholder="التصنيف، مثال: ملابس" value="${esc(p?.category || "")}" style="${inp}">
+    <datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join("")}</datalist>
+    <input id="pStock" type="number" min="0" placeholder="الكمية المتوفرة" value="${esc(p?.stock ?? "")}" style="${inp}">
+    <label style="display:block;background:#fff;border:2px dashed #063F3C;border-radius:12px;padding:16px;text-align:center;color:#063F3C;font-weight:bold;margin:6px 0;cursor:pointer">📷 اختار صورة المنتج من المعرض<input id="pImageFile" type="file" accept="image/jpeg,image/png,image/webp" style="display:none"></label>
+    <img id="pPreview" style="display:none;width:100%;max-height:220px;object-fit:contain;border-radius:12px;background:#fff">
+    <textarea id="pDesc" maxlength="1000" placeholder="وصف المنتج (اختياري)" style="${inp}">${esc(p?.description || "")}</textarea>
+    <button id="doSaveProduct" style="${btn}">${editing ? "حفظ التعديل" : "نشر المنتج"}</button>
+    ${editing ? `<button id="doDeleteProduct" style="${btnDanger}">🗑️ حذف المنتج</button>` : ""}
+    <button id="backHome" style="${btn2}">رجوع</button>`);
+  const preview = document.getElementById("pPreview");
+  const fileInput = document.getElementById("pImageFile");
+  let imageUrl = p ? imgOf(p) : "";
+  if (imageUrl) { preview.src = imageUrl; preview.style.display = "block"; }
+  preview.onerror = () => preview.style.display = "none";
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files[0];
+    if (file) { preview.src = URL.createObjectURL(file); preview.style.display = "block"; }
+  });
+  document.getElementById("backHome").onclick = editing ? showMyProducts : merchantHome;
+  document.getElementById("doSaveProduct").onclick = async e => {
+    const name = document.getElementById("pName").value.trim();
+    const price = Math.round(Number(document.getElementById("pPrice").value));
+    const oldPrice = Math.round(Number(document.getElementById("pOldPrice").value) || 0);
+    const stock = Math.max(0, Math.round(Number(document.getElementById("pStock").value) || 0));
+    if (!name || !(price > 0)) return alert("اكتب اسم المنتج وسعر صاح");
+    if (oldPrice && oldPrice <= price) return alert("السعر قبل الخصم لازم يكون أكبر من السعر الحالي");
+    const rawFile = fileInput.files[0];
+    if (rawFile && !["image/jpeg", "image/png", "image/webp"].includes(rawFile.type)) return alert("اختار صورة jpg أو png أو webp بس");
+    const saveBtn = e.target;
+    saveBtn.disabled = true;
+    try {
+      if (rawFile) {
+        saveBtn.textContent = "جاري رفع الصورة...";
+        const file = await compressImage(rawFile);
+        if (file.size > 3 * 1024 * 1024) throw new Error("الصورة أكبر من 3MB");
+        const uploaded = await storage.createFile(BUCKET, ID.unique(), file,
+          [Permission.read(Role.any()), Permission.delete(Role.user(currentUser.$id))]);
+        imageUrl = `https://fra.cloud.appwrite.io/v1/storage/buckets/${BUCKET}/files/${uploaded.$id}/view?project=6b28fc320004d0ac395c`;
+      }
+      saveBtn.textContent = "جاري الحفظ...";
+      await callFn({
+        action: "saveProduct",
+        product_id: editing ? p.$id : "",
+        name, price, stock,
+        old_price: oldPrice > price ? oldPrice : 0,
+        category: document.getElementById("pCategory").value.trim(),
+        description: document.getElementById("pDesc").value.trim(),
+        image_id: imageUrl
+      });
+      await refreshData();
+      showToast(editing ? "✅ اتعدل المنتج" : "✅ اتنشر المنتج: " + name);
+      editing ? showMyProducts() : merchantHome();
+    } catch (err) {
+      alert("ما قدرنا نحفظ المنتج: " + err.message);
+      saveBtn.disabled = false;
+      saveBtn.textContent = editing ? "حفظ التعديل" : "نشر المنتج";
+    }
+  };
+  if (editing) document.getElementById("doDeleteProduct").onclick = async () => {
+    if (!confirm("متأكد داير تحذف " + p.name + "؟")) return;
+    try {
+      await callFn({ action: "deleteProduct", product_id: p.$id });
+      await refreshData();
+      showToast("🗑️ اتحذف المنتج");
+      showMyProducts();
+    } catch (err) { alert("ما قدرنا نحذف: " + err.message); }
+  };
+}
+
+async function showMyProducts() {
+  showAuth(`<p style="color:#555">جاري جلب منتجاتك...</p>`);
+  try {
+    const res = await databases.listDocuments(DB, "products", [Query.equal("merchant_id", myMerchant.$id), Query.orderDesc("$createdAt"), Query.limit(100)]);
+    if (!res.documents.length) {
+      showAuth(`<p style="color:#555">ما عندك منتجات لسه.</p><button id="backHome" style="${btn2}">رجوع</button>`);
+    } else {
+      showAuth(`<p style="font-size:18px;color:#063F3C"><b>📦 منتجاتي (${res.documents.length})</b></p>` + res.documents.map(p => `
+        <div style="background:#fff;border-radius:14px;padding:12px;margin-bottom:10px;display:flex;gap:12px;align-items:center">
+          ${imgOf(p) ? `<img src="${esc(imgOf(p))}" onerror="this.remove()" style="width:56px;height:56px;object-fit:contain;border-radius:10px;background:#FFF9EF">` : ""}
+          <div style="flex:1"><b style="color:#063F3C">${esc(p.name)}</b><br>${discountBadge(p)} <span style="color:#C9A227;font-weight:bold">${money(p.price)} جنيه</span> <span style="color:#999;font-size:13px">• الكمية: ${p.stock ?? 0}</span></div>
+          <button data-edit="${p.$id}" style="border:1px solid #063F3C;background:#fff;color:#063F3C;border-radius:10px;padding:9px 14px;font-weight:bold;font-family:Tahoma,Arial">تعديل</button>
+        </div>`).join("") + `<button id="backHome" style="${btn2}">رجوع</button>`);
+      authBox.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => productForm(res.documents.find(x => x.$id === b.dataset.edit)));
+    }
+    document.getElementById("backHome").onclick = merchantHome;
+  } catch (e) { alert("ما قدرنا نجيب منتجاتك: " + e.message); merchantHome(); }
+}
+
+async function showOrders() {
+  showAuth(`<p style="color:#555">جاري جلب الطلبات...</p>`);
+  try {
+    const res = await databases.listDocuments(DB, "orders", [Query.equal("merchant_id", myMerchant.$id), Query.orderDesc("$createdAt"), Query.limit(100)]);
+    const pending = res.documents.filter(o => o.status !== "confirmed").length;
+    if (!res.documents.length) {
+      showAuth(`<p style="color:#555">ما عندك طلبات لسه.</p><button id="backHome" style="${btn2}">رجوع</button>`);
+    } else {
+      showAuth(`<p style="font-size:18px;color:#063F3C"><b>🧾 طلباتي</b> ${pending ? `<span style="color:#c0392b;font-size:14px">(${pending} في الانتظار)</span>` : ""}</p>` + res.documents.map(o => `
+        <div style="background:#fff;border-radius:14px;padding:14px;margin-bottom:12px">
+          <b style="color:#063F3C">المجموع: ${money(o.total_price)} جنيه</b>
+          <p style="color:#555">الزبون: ${esc(o.customer_name || "غير معروف")} • <a href="https://wa.me/${cleanPhone(o.customer_phone)}" target="_blank" rel="noopener" style="color:#25D366;font-weight:bold">${esc(o.customer_phone || "")}</a></p>
+          <p style="color:#555">${esc(o.note || "")} • الكمية: ${o.quantity || 1}</p>
+          <p style="color:#555">العمولة: <b>${money(o.commission_amount)} جنيه</b> • الحالة: ${o.status === "confirmed" ? "✅ مؤكد" : "⏳ في الانتظار"}</p>
+          ${o.status !== "confirmed" ? `<button data-confirm="${o.$id}" style="${btn}">تأكيد الطلب</button>` : ""}
+        </div>`).join("") + `<button id="backHome" style="${btn2}">رجوع</button>`);
+      authBox.querySelectorAll("[data-confirm]").forEach(b => b.onclick = () => confirmOrder(b.dataset.confirm, b));
+    }
+    document.getElementById("backHome").onclick = merchantHome;
+  } catch (e) { alert("ما قدرنا نجيب الطلبات: " + e.message); merchantHome(); }
+}
+
+async function confirmOrder(id, button) {
+  if (button) { button.disabled = true; button.textContent = "جاري التأكيد..."; }
+  try {
+    const r = await callFn({ action: "confirmOrder", order_id: id });
+    await loadMe();
+    await showOrders();
+    showToast(r.deducted ? "✅ اتأكد، اتخصمت عمولة " + money(r.deducted) + " جنيه" : "✅ اتأكد الطلب");
+  } catch (e) {
+    alert("ما قدرنا نأكد الطلب: " + e.message);
+    if (button) { button.disabled = false; button.textContent = "تأكيد الطلب"; }
+  }
+}
+
+async function loadMe() {
+  try {
+    currentUser = await account.get();
+    const res = await databases.listDocuments(DB, "merchants", [Query.equal("user_id", currentUser.$id)]);
+    myMerchant = res.documents[0] || null;
+    merchantBtn.textContent = myMerchant ? "🏪 " + myMerchant.name : "🏪 حسابي";
+  } catch (e) { currentUser = null; myMerchant = null; }
+}
+merchantBtn.onclick = () => currentUser ? merchantHome() : loginForm();
+loadMe();
+
+const drawer = document.createElement("div");
+drawer.style.cssText = "display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:200;font-family:Tahoma,Arial";
+drawer.innerHTML = `<div style="position:absolute;bottom:0;right:0;left:0;background:#FFF9EF;border-radius:22px 22px 0 0;padding:20px;max-height:82%;overflow:auto" dir="rtl"><div style="display:flex;justify-content:space-between"><strong style="font-size:20px;color:#063F3C">🛒 سلة التسوق</strong><span id="closeCart" style="font-size:22px;cursor:pointer">✕</span></div><div id="cartItems" style="margin-top:14px"></div></div>`;
+document.body.appendChild(drawer);
+
+const detailBox = document.createElement("div");
+detailBox.style.cssText = "display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:205;font-family:Tahoma,Arial";
+document.body.appendChild(detailBox);
+detailBox.addEventListener("click", e => { if (e.target === detailBox) detailBox.style.display = "none"; });
+
+window.openProduct = id => {
+  const p = products.find(x => x.$id === id);
+  if (!p) return;
+  const m = merchants[p.merchant_id] || {};
+  const img = imgOf(p);
+  const out = Number(p.stock || 0) <= 0;
+  detailBox.innerHTML = `
+    <div style="position:absolute;bottom:0;right:0;left:0;background:#FFF9EF;border-radius:22px 22px 0 0;padding:20px;max-height:90%;overflow:auto" dir="rtl">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong style="font-size:20px;color:#063F3C">${esc(p.name)}</strong>
+        <span id="closeDetail" style="font-size:22px;cursor:pointer">✕</span>
+      </div>
+      ${img ? `<img src="${esc(img)}" onerror="this.remove()" style="width:100%;max-height:320px;object-fit:contain;border-radius:16px;background:#fff;margin-top:12px">` : ""}
+      ${discountOf(p) ? `<p style="margin:14px 0 0">${discountBadge(p)} جنيه</p>` : ""}
+      <b style="display:block;margin:8px 0 6px;color:#C9A227;font-size:24px">${money(p.price)} جنيه</b>
+      <p style="margin:0;color:#063F3C">🏪 ${esc(m.name || p.merchant_name || "")}${m.city ? " • " + esc(m.city) : ""}</p>
+      ${p.category ? `<p style="margin:6px 0 0;color:#999;font-size:14px">التصنيف: ${esc(p.category)}</p>` : ""}
+      <p style="margin:6px 0 0;color:${out ? "#c0392b" : "#555"};font-size:14px">${out ? "❌ الكمية خلصت" : "المتوفر: " + p.stock}</p>
+      ${p.description ? `<p style="margin:14px 0 0;color:#333;line-height:1.9;background:#fff;border-radius:14px;padding:14px">${esc(p.description)}</p>` : `<p style="margin:14px 0 0;color:#999">التاجر ما كتب وصف للمنتج دا.</p>`}
+      <button id="detailAdd" style="${btn};${out ? "opacity:.5" : ""}" ${out ? "disabled" : ""}>🛒 أضف للسلة</button>
+    </div>`;
+  detailBox.style.display = "block";
+  document.getElementById("closeDetail").onclick = () => detailBox.style.display = "none";
+  const addBtn = document.getElementById("detailAdd");
+  if (addBtn && !out) addBtn.onclick = () => { addCart(id); detailBox.style.display = "none"; };
+};
+
+function saveCart() {
+  localStorage.setItem("souqna_cart", JSON.stringify(cart));
+  const n = cart.reduce((s, i) => s + i.qty, 0);
+  cartCount.textContent = n ? "(" + n + ")" : "";
+}
+
+function drawCart() {
+  const items = document.getElementById("cartItems");
+  if (!cart.length) { items.innerHTML = "<p style='text-align:center;color:#888'>سلتك فاضية، ضيف منتج أول</p>"; return; }
+  const groups = {};
+  cart.forEach(i => { const k = i.merchant_id || "x"; (groups[k] = groups[k] || []).push(i); });
+  items.innerHTML = Object.entries(groups).map(([key, list]) => {
+    const total = list.reduce((s, i) => s + i.price * i.qty, 0);
+    return `<div style="margin-bottom:22px"><b style="color:#063F3C">🏪 ${esc(list[0].merchant || "تاجر سوقنا")}</b><div style="margin-top:10px">` +
+    list.map(i => `<div style="background:#fff;border-radius:14px;padding:12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center"><div><b style="color:#063F3C">${esc(i.name)}</b><br><span style="color:#C9A227;font-weight:bold">${money(i.price * i.qty)} جنيه</span></div><div style="display:flex;gap:10px;align-items:center;font-size:18px"><button onclick="changeQty('${i.id}',1)" style="width:32px;height:32px;border-radius:50%;border:0;background:#EAF3F1">+</button><b>${i.qty}</b><button onclick="changeQty('${i.id}',-1)" style="width:32px;height:32px;border-radius:50%;border:0;background:#EAF3F1">−</button></div></div>`).join("") +
+    `</div><div style="font-weight:bold;color:#063F3C;margin:10px 0">المجموع: ${money(total)} جنيه</div><button onclick="checkout('${key}')" style="background:#25D366;color:#fff;border:0;width:100%;padding:14px;border-radius:12px;font-size:16px;font-weight:bold;font-family:Tahoma,Arial">اطلب واتساب</button></div>`;
+  }).join("");
+}
+
+window.addCart = id => {
+  const p = products.find(x => x.$id === id);
+  if (!p) return;
+  const found = cart.find(i => i.id === id);
+  if (found && found.qty >= Number(p.stock || 0)) return showToast("⚠️ دي كل الكمية المتوفرة");
+  const m = merchants[p.merchant_id];
+  if (found) found.qty++;
+  else cart.push({ id, name: p.name, price: Number(p.price), qty: 1, merchant_id: p.merchant_id || "", merchant: (m && m.name) || p.merchant_name || "", phone: (m && (m.whatsapp || m.phone)) || p.merchant_phone || "" });
+  saveCart(); showToast("🛒 اتضاف للسلة: " + p.name);
+};
+
+window.changeQty = (id, d) => {
+  const item = cart.find(i => i.id === id);
+  if (!item) return;
+  const p = products.find(x => x.$id === id);
+  if (d > 0 && p && item.qty >= Number(p.stock || 0)) return showToast("⚠️ دي كل الكمية المتوفرة");
+  item.qty += d;
+  if (item.qty <= 0) cart = cart.filter(i => i.id !== id);
+  saveCart(); drawCart();
+};
+
+document.getElementById("cartBtn").addEventListener("click", () => { drawCart(); drawer.style.display = "block"; });
+document.getElementById("closeCart").addEventListener("click", () => drawer.style.display = "none");
+drawer.addEventListener("click", e => { if (e.target === drawer) drawer.style.display = "none"; });
+
+function draw() {
+  const q = input.value.trim();
+  const list = products.filter(p => {
+    const m = merchants[p.merchant_id];
+    const ok = m && (m.status || "").trim() === "approved" && Number(m.balance || 0) > 0;
+    const hay = [p.name, p.description, p.category, m?.name, m?.city].join(" ");
+    return ok && p.is_available !== false && (!cat || p.category === cat) && hay.includes(q);
+  });
+  status.textContent = list.length ? "" : "ما لقينا منتج مطابق";
+  box.innerHTML = list.map(p => {
+    const m = merchants[p.merchant_id];
+    const img = imgOf(p);
+    const out = Number(p.stock || 0) <= 0;
+    return `<div onclick="openProduct('${p.$id}')" style="cursor:pointer">${img ? `<img src="${esc(img)}" onerror="this.remove()" style="width:100%;height:140px;object-fit:contain;background:#fff;border-radius:12px">` : `<div style="width:100%;height:140px;background:#EAF3F1;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:44px">🛍️</div>`}<h3 style="margin:10px 0 4px;color:#063F3C">${esc(p.name)}</h3><p style="margin:0;color:#999;font-size:14px">${esc(p.category || "")}</p><p style="margin:4px 0 0;color:#063F3C;font-size:13px">🏪 ${esc(m.name)} • ${esc(m.city || "")}</p>${discountOf(p) ? `<p style="margin:8px 0 0">${discountBadge(p)}</p>` : ""}<b style="display:block;margin:8px 0;color:#C9A227;font-size:18px">${money(p.price)} جنيه</b>${out ? `<p style="color:#c0392b;font-size:13px;margin:0 0 8px">الكمية خلصت</p>` : ""}<button onclick="event.stopPropagation();addCart('${p.$id}')" ${out ? "disabled style='opacity:.5'" : ""}>أضف للسلة</button></div>`;
+  }).join("");
+}
+
+input.addEventListener("input", draw);
+document.querySelectorAll(".cat").forEach(c => {
+  c.addEventListener("click", () => {
+    const name = c.querySelector("p").textContent.trim();
+    cat = (cat === name) ? "" : name;
+    document.querySelectorAll(".cat").forEach(x => x.style.opacity = (!cat || x === c) ? "1" : ".4");
+    draw();
+  });
+});
+
+async function refreshData() {
+  const [pRes, mRes] = await Promise.all([
+    databases.listDocuments(DB, "products", [Query.limit(100)]),
+    databases.listDocuments(DB, "merchants", [Query.limit(100)])
+  ]);
+  products = pRes.documents;
+  merchants = {};
+  mRes.documents.forEach(m => merchants[m.$id] = m);
+  draw();
+}
+
+saveCart();
+status.textContent = "جاري تحميل المنتجات...";
+try {
+  await refreshData();
+} catch (e) {
+  status.textContent = "في خطأ: " + e.message;
+}
+
+window.checkout = async mid => {
+  const items = cart.filter(i => i.merchant_id === mid);
+  if (!items.length) return;  const customer_name = (prompt("اسمك شنو؟", localStorage.getItem("souqna_name") || "") || "").trim().slice(0, 60);
+  if (!customer_name) return alert("اكتب اسمك عشان التاجر يعرف الطلب من منو");
+  localStorage.setItem("souqna_name", customer_name);
+  const customer_phone = cleanPhone(prompt("رقم تلفونك؟", localStorage.getItem("souqna_phone") || "") || "");
+  if (customer_phone.length < 10) return alert("اكتب رقم تلفون صاح عشان التاجر يتواصل معاك");
+  localStorage.setItem("souqna_phone", customer_phone);
+  try {
+    const r = await callFn({
+      action: "createOrder", customer_name, customer_phone,
+      items: items.map(i => ({ product_id: i.id, qty: i.qty }))
+    });
+    cart = cart.filter(i => i.merchant_id !== mid);
+    saveCart(); drawCart();
+    drawer.style.display = "none";
+    const msg = `طلب جديد من سوقنا\nالزبون: ${customer_name}\nالتلفون: ${customer_phone}\nالمتجر: ${r.merchant_name}\n${r.lines.join("\n")}\nالمجموع: ${money(r.total)} جنيه`;
+    window.open(`https://wa.me/${cleanPhone(r.whatsapp)}?text=${encodeURIComponent(msg)}`);
+  } catch (e) {
+    alert("الطلب ما اتسجل في النظام: " + e.message);
+  }
+};
+// ===== لوحة الأدمن =====
+const ADMIN_ID = "6b2a1243003e12c01fbe";
+const adminBtn = document.createElement("button");
+adminBtn.textContent = "👑 الأدمن";
+adminBtn.style.cssText = "display:none;position:fixed;bottom:76px;left:18px;z-index:190;background:#C9A227;color:#063F3C;border:0;padding:13px 18px;border-radius:30px;font-size:15px;font-weight:bold;font-family:Tahoma,Arial";
+document.body.appendChild(adminBtn);
+setInterval(() => {
+  adminBtn.style.display = (currentUser && currentUser.$id === ADMIN_ID) ? "block" : "none";
+}, 1000);
+
+async function showAdmin() {
+  showAuth(`<p style="color:#555">جاري جلب التجار...</p>`);
+  try {
+    const r = await callFn({ action: "adminList" });
+    const list = r.merchants || [];
+    const pending = list.filter(m => (m.status || "").trim() !== "approved").length;
+    showAuth(`<p style="font-size:18px;color:#063F3C"><b>👑 لوحة الأدمن</b> <span style="color:#555;font-size:14px">(${list.length} تاجر${pending ? "، " + pending + " منتظر" : ""})</span></p>` +
+      (list.length ? list.map(m => {
+        const st = (m.status || "").trim();
+        return `<div style="background:#fff;border-radius:14px;padding:14px;margin-bottom:12px">
+          <b style="color:#063F3C">${esc(m.name)}</b> <span style="color:#999;font-size:13px">• ${esc(m.city || "")}</span>
+          <p style="color:#555;margin:6px 0">الحالة: ${st === "approved" ? "✅ موافق" : st === "suspended" ? "⛔ موقوف" : "⏳ منتظر"} • الرصيد: <b>${money(m.balance)} جنيه</b> • العمولة: ${m.commission_rate ?? 5}%</p>
+          <p style="color:#555;margin:6px 0">واتساب: <a href="https://wa.me/${cleanPhone(m.whatsapp || m.phone)}" target="_blank" rel="noopener" style="color:#25D366;font-weight:bold">${esc(m.phone || "")}</a></p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            ${st !== "approved" ? `<button data-approve="${m.$id}" style="flex:1;border:0;background:#063F3C;color:#fff;border-radius:10px;padding:11px;font-weight:bold;font-family:Tahoma,Arial">✅ موافقة</button>` : `<button data-suspend="${m.$id}" style="flex:1;border:1px solid #c0392b;background:#fff;color:#c0392b;border-radius:10px;padding:11px;font-weight:bold;font-family:Tahoma,Arial">⛔ إيقاف</button>`}
+            <button data-charge="${m.$id}" data-name="${esc(m.name)}" style="flex:1;border:0;background:#C9A227;color:#063F3C;border-radius:10px;padding:11px;font-weight:bold;font-family:Tahoma,Arial">💰 شحن رصيد</button>
+            <button data-rate="${m.$id}" data-name="${esc(m.name)}" style="flex:1;border:1px solid #063F3C;background:#fff;color:#063F3C;border-radius:10px;padding:11px;font-weight:bold;font-family:Tahoma,Arial">٪ العمولة</button>
+          </div>
+        </div>`;
+      }).join("") : `<p style="color:#555">ما في تجار مسجلين لسه.</p>`));
+    const update = async (id, data, msg) => {
+      try {
+        await callFn({ action: "adminUpdateMerchant", merchant_id: id, ...data });
+        await refreshData();
+        showToast(msg);
+        showAdmin();
+      } catch (e) { alert("ما قدرنا ننفذ: " + e.message); }
+    };
+    authBox.querySelectorAll("[data-approve]").forEach(b => b.onclick = () => update(b.dataset.approve, { status: "approved" }, "✅ تمت الموافقة"));
+    authBox.querySelectorAll("[data-suspend]").forEach(b => b.onclick = () => { if (confirm("توقف التاجر دا؟ منتجاتو حتختفي")) update(b.dataset.suspend, { status: "suspended" }, "⛔ اتوقف التاجر"); });
+    authBox.querySelectorAll("[data-charge]").forEach(b => b.onclick = () => {
+      const amount = Math.round(Number(prompt("تشحن كم جنيه لـ " + b.dataset.name + "؟ (بالسالب للخصم)", "1000")));
+      if (amount) update(b.dataset.charge, { add_balance: amount }, "💰 اتشحن " + money(amount) + " جنيه");
+    });
+    authBox.querySelectorAll("[data-rate]").forEach(b => b.onclick = () => {
+      const rate = Number(prompt("عمولة " + b.dataset.name + " كم في المية؟", "5"));
+      if (rate >= 0 && rate <= 50) update(b.dataset.rate, { commission_rate: rate }, "٪ بقت العمولة " + rate + "%");
+    });
+  } catch (e) { alert("ما قدرنا نفتح لوحة الأدمن: " + e.message); }
+}
+adminBtn.onclick = showAdmin;
