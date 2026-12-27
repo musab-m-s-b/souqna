@@ -534,8 +534,18 @@ document.getElementById("homeBtn").onclick = () => {
   document.getElementById("locationBtn").textContent = "📍 اختر موقعك ▾";
   draw();
   window.scrollTo({ top: 0, behavior: "smooth" });
+  showToast("🏠 كل المنتجات");
 };
-document.getElementById("catsBtn").onclick = () => document.querySelector(".categories")?.scrollIntoView({ behavior: "smooth", block: "center" });
+document.getElementById("catsBtn").onclick = () => {
+  const cats = [...document.querySelectorAll(".cat p")].map(x => x.textContent.trim());
+  const choice = prompt("اكتب رقم التصنيف:\n" + cats.map((c, i) => (i + 1) + ". " + c).join("\n") + "\n0. كل التصنيفات", "0");
+  if (choice === null) return;
+  const n = Number(choice);
+  cat = n >= 1 && n <= cats.length ? cats[n - 1] : "";
+  document.querySelectorAll(".cat").forEach(x => x.style.opacity = (!cat || x.querySelector("p").textContent.trim() === cat) ? "1" : ".4");
+  draw();
+  box.scrollIntoView({ behavior: "smooth" });
+};
 document.getElementById("locationBtn").onclick = () => {
   const cities = [...new Map(Object.values(merchants).map(m => (m.city || "").trim()).filter(Boolean).map(c => [normCat(c), c])).values()];
   if (!cities.length) return showToast("لسه ما في مدن مسجلة");
