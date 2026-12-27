@@ -35,6 +35,11 @@ const cleanPhone = p => {
   if (n.startsWith("0")) n = "249" + n.slice(1);
   return n;
 };
+const normCat = s => {
+  let x = String(s || "").trim().replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/^ال/, "");
+  const map = { "عطر": "عطور", "لبس": "ملابس", "ملبس": "ملابس", "هاتف": "هواتف", "تلفون": "هواتف", "جوال": "هواتف", "حذاء": "احذيه", "جزمه": "احذيه", "شنطه": "شنط", "اكسسوار": "اكسسوارات", "الكتروني": "الكترونيات", "اكل": "ماكولات", "طعام": "ماكولات" };
+  return map[x] || x;
+};
 // is_active عمود عام يحدده السيرفر. balance القديم بيشتغل لحدي ما ينحذف
 const hasCredit = m => m.is_active ?? (m.balance == null || Number(m.balance) > 0);
 // الرصيد من السيرفر، ولو السيرفر لسه قديم بناخده من سجل التاجر
@@ -102,9 +107,12 @@ function registerForm() {
     if (!store || !city || phone.length < 10 || !email.includes("@") || pass.length < 8) return alert("املأ كل الخانات صاح، وكلمة السر 8 حروف على الأقل");
     e.target.disabled = true;
     try {
-      await account.create(ID.unique(), email, pass, store);
-      await account.createEmailPasswordSession(email, pass);
-      await callFn({ action: "registerMerchant", name: store, city, phone });
+      try { await account.create(ID.unique(), email, pass, store); }
+      catch (err) { if (!String(err.message).toLowerCase().includes("already")) throw err; }
+      try { await account.createEmailPasswordSession(email, pass); }
+      catch (err) { await account.get(); }
+      await loadMe();
+      if (!myMerchant) await callFn({ action: "registerMerchant", name: store, city, phone });
       await loadMe(); merchantHome();
     } catch (err) { alert("ما قدرنا نسجلك: " + err.message); e.target.disabled = false; }
   };
@@ -112,7 +120,18 @@ function registerForm() {
 
 function merchantHome() {
   if (!myMerchant) {
-    showAuth(`<p style="color:#063F3C">دخلت، لكن ما لقينا متجر مربوط بحسابك.</p><button id="doLogout" style="${btn2}">تسجيل الخروج</button>`);
+    showAuth(`<p style="color:#063F3C">حسابك موجود، باقي تكمل بيانات متجرك:</p><input id="cStore" maxlength="60" placeholder="اسم المتجر" style="${inp}"><input id="cCity" maxlength="60" placeholder="المدينة / الحي" style="${inp}"><input id="cPhone" type="tel" placeholder="رقم الواتساب" style="${inp}"><button id="doComplete" style="${btn}">إكمال تسجيل المتجر</button><button id="doLogout" style="${btn2}">تسجيل الخروج</button>`);
+    document.getElementById("doComplete").onclick = async e => {
+      const name = document.getElementById("cStore").value.trim();
+      const city = document.getElementById("cCity").value.trim();
+      const phone = cleanPhone(document.getElementById("cPhone").value);
+      if (!name || !city || phone.length < 10) return alert("املأ كل الخانات صاح");
+      e.target.disabled = true;
+      try {
+        await callFn({ action: "registerMerchant", name, city, phone });
+        await loadMe(); merchantHome();
+      } catch (err) { alert("ما قدرنا نكمل التسجيل: " + err.message); e.target.disabled = false; }
+    };
   } else {
     const approved = (myMerchant.status || "").trim() === "approved";
     const lowBalance = approved && !(myBalance == null ? hasCredit(myMerchant) : Number(myBalance) > 0);
@@ -147,14 +166,13 @@ async function compressImage(file) {
 
 function productForm(p) {
   const editing = !!p;
-  const cats = [...new Set(products.map(x => x.category).filter(Boolean))];
+  const cats = [...new Set([...document.querySelectorAll(".cat p")].map(x => x.textContent.trim()).concat(products.map(x => x.category), p?.category || []).filter(Boolean))];
   showAuth(`
     <p style="font-size:18px;color:#063F3C"><b>${editing ? "✏️ تعديل منتج" : "➕ منتج جديد"}</b></p>
     <input id="pName" maxlength="80" placeholder="اسم المنتج" value="${esc(p?.name || "")}" style="${inp}">
     <input id="pPrice" type="number" min="1" placeholder="السعر بالجنيه" value="${esc(p?.price ?? "")}" style="${inp}">
     <input id="pOldPrice" type="number" min="0" placeholder="السعر قبل الخصم (اختياري)" value="${esc(p?.old_price || "")}" style="${inp}">
-    <input id="pCategory" maxlength="40" list="catList" placeholder="التصنيف، مثال: ملابس" value="${esc(p?.category || "")}" style="${inp}">
-    <datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join("")}</datalist>
+    <select id="pCategory" style="${inp}"><option value="">اختار التصنيف</option>${cats.map(c => `<option value="${esc(c)}" ${normCat(c) === normCat(p?.category) ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
     <input id="pStock" type="number" min="0" placeholder="الكمية المتوفرة" value="${esc(p?.stock ?? "")}" style="${inp}">
     <label style="display:block;background:#fff;border:2px dashed #063F3C;border-radius:12px;padding:16px;text-align:center;color:#063F3C;font-weight:bold;margin:6px 0;cursor:pointer">📷 اختار صورة المنتج من المعرض<input id="pImageFile" type="file" accept="image/jpeg,image/png,image/webp" style="display:none"></label>
     <img id="pPreview" style="display:none;width:100%;max-height:220px;object-fit:contain;border-radius:12px;background:#fff">
@@ -376,7 +394,7 @@ function draw() {
     const m = merchants[p.merchant_id];
     const ok = m && (m.status || "").trim() === "approved" && hasCredit(m);
     const hay = [p.name, p.description, p.category, m?.name, m?.city].join(" ");
-    return ok && p.is_available !== false && (!cat || p.category === cat) && hay.includes(q);
+    return ok && p.is_available !== false && (!cat || normCat(p.category) === normCat(cat)) && hay.includes(q);
   });
   status.textContent = list.length ? "" : "ما لقينا منتج مطابق";
   box.innerHTML = list.map(p => {
@@ -420,7 +438,8 @@ let ordering = false;
 window.checkout = async (mid, button) => {
   if (ordering) return;
   const items = cart.filter(i => i.merchant_id === mid);
-  if (!items.length) return;  const customer_name = (prompt("اسمك شنو؟", localStorage.getItem("souqna_name") || "") || "").trim().slice(0, 60);
+  if (!items.length) return;
+  const customer_name = (prompt("اسمك شنو؟", localStorage.getItem("souqna_name") || "") || "").trim().slice(0, 60);
   if (!customer_name) return alert("اكتب اسمك عشان التاجر يعرف الطلب من منو");
   localStorage.setItem("souqna_name", customer_name);
   const customer_phone = cleanPhone(prompt("رقم تلفونك؟", localStorage.getItem("souqna_phone") || "") || "");
@@ -445,6 +464,7 @@ window.checkout = async (mid, button) => {
     ordering = false;
   }
 };
+
 // ===== لوحة الأدمن =====
 const ADMIN_ID = "6b2a1243003e12c01fbe";
 const adminBtn = document.createElement("button");
@@ -498,3 +518,14 @@ async function showAdmin() {
   } catch (e) { alert("ما قدرنا نفتح لوحة الأدمن: " + e.message); }
 }
 adminBtn.onclick = showAdmin;
+
+// ===== أزرار الواجهة =====
+document.querySelectorAll("a, button").forEach(el => {
+  const t = el.textContent.trim();
+  if (t.includes("ابدأ الآن") || t.includes("سجل متجرك") || t.includes("انضم كتاجر")) {
+    el.addEventListener("click", e => { e.preventDefault(); currentUser ? merchantHome() : registerForm(); });
+  }
+  if (t.includes("تسوق الآن") || t.includes("تصفح المنتجات")) {
+    el.addEventListener("click", e => { e.preventDefault(); box.scrollIntoView({ behavior: "smooth" }); });
+  }
+});
