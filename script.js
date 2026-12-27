@@ -529,3 +529,34 @@ document.querySelectorAll("a, button").forEach(el => {
     el.addEventListener("click", e => { e.preventDefault(); box.scrollIntoView({ behavior: "smooth" }); });
   }
 });
+// ===== ربط أزرار الشريط التحت والفوق =====
+function bindLeaf(match, fn) {
+  document.querySelectorAll("a, button, div, span, p").forEach(el => {
+    if (el.children.length === 0 && match(el.textContent.trim())) {
+      el.style.cursor = "pointer";
+      el.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); fn(); });
+    }
+  });
+}
+bindLeaf(t => t === "+", () => {
+  if (!currentUser) return registerForm();
+  if (myMerchant && (myMerchant.status || "").trim() === "approved") return productForm(null);
+  merchantHome();
+});
+bindLeaf(t => t === "حسابي", () => currentUser ? merchantHome() : loginForm());
+bindLeaf(t => t === "الرئيسية", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+bindLeaf(t => t === "التصنيفات", () => document.querySelector(".cat")?.scrollIntoView({ behavior: "smooth", block: "center" }));
+bindLeaf(t => t.includes("اختر موقعك"), () => {
+  const cities = [...new Set(Object.values(merchants).map(m => (m.city || "").trim()).filter(Boolean))];
+  if (!cities.length) return showToast("لسه ما في مدن مسجلة");
+  const choice = prompt("اكتب رقم مدينتك:\n" + cities.map((c, i) => (i + 1) + ". " + c).join("\n") + "\n0. كل المدن", "0");
+  if (choice === null) return;
+  const n = Number(choice);
+  input.value = n >= 1 && n <= cities.length ? cities[n - 1] : "";
+  draw();
+  box.scrollIntoView({ behavior: "smooth" });
+});
+bindLeaf(t => t === "🔔", () => {
+  if (myMerchant && (myMerchant.status || "").trim() === "approved") return showOrders();
+  showToast(currentUser ? "ما عندك إشعارات جديدة" : "سجل دخولك كتاجر عشان تشوف طلباتك");
+});
