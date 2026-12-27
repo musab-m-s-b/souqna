@@ -694,3 +694,50 @@ document.getElementById("bellBtn").onclick = () => {
   if (myMerchant && (myMerchant.status || "").trim() === "approved") return showOrders();
   showToast(currentUser ? "ما عندك إشعارات جديدة" : "سجل دخولك كتاجر عشان تشوف طلباتك");
 }; 
+// ===== الأزرار العائمة المنبثقة =====
+const supportBtn = [...document.querySelectorAll("a, button")].find(el =>
+  el !== merchantBtn && el !== adminBtn &&
+  (/wa\.me|whatsapp/i.test(el.href || "") || /دعم|واتساب/.test(el.textContent || ""))
+);
+const floatBtns = [merchantBtn, adminBtn, supportBtn].filter(Boolean);
+if (supportBtn) {
+  supportBtn.style.position = "fixed";
+  supportBtn.style.bottom = "208px";
+  supportBtn.style.left = "0";
+  supportBtn.style.right = "auto";
+  supportBtn.style.zIndex = "190";
+}
+let floatOpen = false, floatTimer;
+function collapseFloats() {
+  floatOpen = false;
+  floatBtns.forEach(b => {
+    b.style.opacity = ".45";
+    b.style.transform = "translateX(-55%)";
+  });
+}
+function expandFloats() {
+  floatOpen = true;
+  floatBtns.forEach(b => {
+    b.style.opacity = "1";
+    b.style.transform = "translateX(0)";
+  });
+  clearTimeout(floatTimer);
+  floatTimer = setTimeout(collapseFloats, 4000);
+}
+floatBtns.forEach(b => {
+  b.style.left = "0";
+  b.style.right = "auto";
+  b.style.borderRadius = "0 30px 30px 0";
+  b.style.transition = "transform .3s, opacity .3s";
+  b.addEventListener("click", e => {
+    if (!floatOpen) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      expandFloats();
+    } else {
+      clearTimeout(floatTimer);
+      setTimeout(collapseFloats, 300);
+    }
+  }, true);
+});
+collapseFloats();
