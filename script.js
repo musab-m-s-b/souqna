@@ -40,9 +40,7 @@ const normCat = s => {
   const map = { "عطر": "عطور", "لبس": "ملابس", "ملبس": "ملابس", "هاتف": "هواتف", "تلفون": "هواتف", "جوال": "هواتف", "حذاء": "احذيه", "جزمه": "احذيه", "شنطه": "شنط", "اكسسوار": "اكسسوارات", "الكتروني": "الكترونيات", "اكل": "ماكولات", "طعام": "ماكولات" };
   return map[x] || x;
 };
-// is_active عمود عام يحدده السيرفر. balance القديم بيشتغل لحدي ما ينحذف
 const hasCredit = m => m.is_active ?? (m.balance == null || Number(m.balance) > 0);
-// الرصيد من السيرفر، ولو السيرفر لسه قديم بناخده من سجل التاجر
 let myBalance = null;
 async function loadWallet() {
   try { myBalance = (await callFn({ action: "myWallet" })).balance; }
@@ -84,8 +82,16 @@ function showAuth(html) {
 authBox.addEventListener("click", e => { if (e.target === authBox) authBox.style.display = "none"; });
 
 function loginForm() {
-  showAuth(`<input id="aEmail" type="email" placeholder="الإيميل" style="${inp}"><input id="aPass" type="password" placeholder="كلمة السر" style="${inp}"><button id="doLogin" style="${btn}">تسجيل الدخول</button><button id="goRegister" style="${btn2}">ما عندي حساب، سجل متجري</button>`);
+  showAuth(`<input id="aEmail" type="email" placeholder="الإيميل" style="${inp}"><input id="aPass" type="password" placeholder="كلمة السر" style="${inp}"><button id="doLogin" style="${btn}">تسجيل الدخول</button><button id="goRegister" style="${btn2}">ما عندي حساب، سجل متجري</button><button id="goForgot" style="${btn2}">نسيت كلمة السر</button>`);
   document.getElementById("goRegister").onclick = registerForm;
+  document.getElementById("goForgot").onclick = async () => {
+    const email = document.getElementById("aEmail").value.trim();
+    if (!email.includes("@")) return alert("اكتب إيميلك فوق أول");
+    try {
+      await account.createRecovery(email, location.origin + location.pathname);
+      alert("رسلنا ليك رابط في إيميلك، افتحو واكتب كلمة سر جديدة");
+    } catch (err) { alert("ما قدرنا نرسل الرابط: " + err.message); }
+  };
   document.getElementById("doLogin").onclick = async e => {
     e.target.disabled = true;
     try {
@@ -306,6 +312,16 @@ async function loadMe() {
 }
 merchantBtn.onclick = () => currentUser ? merchantHome() : loginForm();
 loadMe();
+
+const recoveryParams = new URLSearchParams(location.search);
+if (recoveryParams.get("userId") && recoveryParams.get("secret")) {
+  const newPass = prompt("اكتب كلمة السر الجديدة، 8 حروف على الأقل");
+  if (newPass && newPass.length >= 8) {
+    account.updateRecovery(recoveryParams.get("userId"), recoveryParams.get("secret"), newPass)
+      .then(() => { alert("✅ اتغيرت كلمة السر، سجل دخولك هسي"); history.replaceState(null, "", location.pathname); loginForm(); })
+      .catch(err => alert("الرابط ما اشتغل: " + err.message));
+  }
+}
 
 const drawer = document.createElement("div");
 drawer.style.cssText = "display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:200;font-family:Tahoma,Arial";
@@ -571,4 +587,4 @@ document.getElementById("locationBtn").onclick = () => {
 document.getElementById("bellBtn").onclick = () => {
   if (myMerchant && (myMerchant.status || "").trim() === "approved") return showOrders();
   showToast(currentUser ? "ما عندك إشعارات جديدة" : "سجل دخولك كتاجر عشان تشوف طلباتك");
-};
+}; 
