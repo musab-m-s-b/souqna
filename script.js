@@ -695,10 +695,7 @@ document.getElementById("bellBtn").onclick = () => {
   showToast(currentUser ? "ما عندك إشعارات جديدة" : "سجل دخولك كتاجر عشان تشوف طلباتك");
 }; 
 // ===== الأزرار العائمة المنبثقة =====
-const supportBtn = [...document.querySelectorAll("a, button")].find(el =>
-  el !== merchantBtn && el !== adminBtn &&
-  (/wa\.me|whatsapp/i.test(el.href || "") || /دعم|واتساب/.test(el.textContent || ""))
-);
+const supportBtn = document.getElementById("supportBtn");
 const floatBtns = [merchantBtn, adminBtn, supportBtn].filter(Boolean);
 if (supportBtn) {
   supportBtn.style.position = "fixed";
