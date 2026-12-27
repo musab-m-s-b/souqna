@@ -23,7 +23,7 @@ const box = document.getElementById("products");
 const input = document.querySelector(".search-box input");
 const cartCount = document.getElementById("cartCount");
 
-let products = [], merchants = {}, cat = "";
+let products = [], merchants = {}, cat = "", cityFilter = "";
 let cart = JSON.parse(localStorage.getItem("souqna_cart") || "[]");
 let currentUser = null, myMerchant = null;
 
@@ -36,7 +36,7 @@ const cleanPhone = p => {
   return n;
 };
 const normCat = s => {
-  let x = String(s || "").trim().replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/^ال/, "");
+  let x = String(s || "").trim().replace(/\s+/g, "").replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/^ال/, "");
   const map = { "عطر": "عطور", "لبس": "ملابس", "ملبس": "ملابس", "هاتف": "هواتف", "تلفون": "هواتف", "جوال": "هواتف", "حذاء": "احذيه", "جزمه": "احذيه", "شنطه": "شنط", "اكسسوار": "اكسسوارات", "الكتروني": "الكترونيات", "اكل": "ماكولات", "طعام": "ماكولات" };
   return map[x] || x;
 };
@@ -394,7 +394,7 @@ function draw() {
     const m = merchants[p.merchant_id];
     const ok = m && (m.status || "").trim() === "approved" && hasCredit(m);
     const hay = [p.name, p.description, p.category, m?.name, m?.city].join(" ");
-    return ok && p.is_available !== false && (!cat || normCat(p.category) === normCat(cat)) && hay.includes(q);
+    return ok && p.is_available !== false && (!cat || normCat(p.category) === normCat(cat)) && (!cityFilter || normCat(m.city) === normCat(cityFilter)) && hay.includes(q);
   });
   status.textContent = list.length ? "" : "ما لقينا منتج مطابق";
   box.innerHTML = list.map(p => {
@@ -520,36 +520,34 @@ async function showAdmin() {
 adminBtn.onclick = showAdmin;
 
 // ===== ربط أزرار الواجهة =====
-function bindLeaf(match, fn) {
-  const els = [...document.querySelectorAll("a, button, div, span, p, li")]
-    .filter(el => match(el.textContent.trim()))
-    .sort((a, b) => a.textContent.trim().length - b.textContent.trim().length);
-  const el = els[0];
-  if (el) {
-    el.style.cursor = "pointer";
-    el.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); fn(); });
-  }
-}
-bindLeaf(t => t === "+" || t.includes("ابدأ الآن") || t.includes("سجل متجرك") || t.includes("انضم كتاجر"), () => {
+const openAdd = () => {
   if (!currentUser) return registerForm();
   if (myMerchant && (myMerchant.status || "").trim() === "approved") return productForm(null);
   merchantHome();
-});
-bindLeaf(t => t.includes("حسابي"), () => currentUser ? merchantHome() : loginForm());
-bindLeaf(t => t.includes("الرئيسية"), () => window.scrollTo({ top: 0, behavior: "smooth" }));
-bindLeaf(t => t.includes("التصنيفات"), () => document.querySelector(".cat")?.scrollIntoView({ behavior: "smooth", block: "center" }));
-bindLeaf(t => t.includes("تسوق الآن") || t.includes("تصفح المنتجات"), () => box.scrollIntoView({ behavior: "smooth" }));
-bindLeaf(t => t.includes("اختر موقعك"), () => {
+};
+document.getElementById("addBtn").onclick = openAdd;
+document.getElementById("startBtn").onclick = openAdd;
+document.getElementById("accountBtn").onclick = () => currentUser ? merchantHome() : loginForm();
+document.getElementById("homeBtn").onclick = () => {
+  cat = ""; cityFilter = ""; input.value = "";
+  document.querySelectorAll(".cat").forEach(x => x.style.opacity = "1");
+  document.getElementById("locationBtn").textContent = "📍 اختر موقعك ▾";
+  draw();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
+document.getElementById("catsBtn").onclick = () => document.querySelector(".categories")?.scrollIntoView({ behavior: "smooth", block: "center" });
+document.getElementById("locationBtn").onclick = () => {
   const cities = [...new Map(Object.values(merchants).map(m => (m.city || "").trim()).filter(Boolean).map(c => [normCat(c), c])).values()];
   if (!cities.length) return showToast("لسه ما في مدن مسجلة");
   const choice = prompt("اكتب رقم مدينتك:\n" + cities.map((c, i) => (i + 1) + ". " + c).join("\n") + "\n0. كل المدن", "0");
   if (choice === null) return;
   const n = Number(choice);
-  input.value = n >= 1 && n <= cities.length ? cities[n - 1] : "";
+  cityFilter = n >= 1 && n <= cities.length ? cities[n - 1] : "";
+  document.getElementById("locationBtn").textContent = cityFilter ? "📍 " + cityFilter + " ▾" : "📍 اختر موقعك ▾";
   draw();
   box.scrollIntoView({ behavior: "smooth" });
-});
-bindLeaf(t => t === "🔔", () => {
+};
+document.getElementById("bellBtn").onclick = () => {
   if (myMerchant && (myMerchant.status || "").trim() === "approved") return showOrders();
   showToast(currentUser ? "ما عندك إشعارات جديدة" : "سجل دخولك كتاجر عشان تشوف طلباتك");
-});
+};
