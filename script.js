@@ -35,6 +35,7 @@ const cleanPhone = p => {
   if (n.startsWith("0")) n = "249" + n.slice(1);
   return n;
 };
+const waLink = (phone, text) => "whatsapp://send?phone=" + cleanPhone(phone) + (text ? "&text=" + encodeURIComponent(text) : "");
 const normCat = s => {
   let x = String(s || "").trim().replace(/\s+/g, "").replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/^ال/, "");
   const map = { "عطر": "عطور", "لبس": "ملابس", "ملبس": "ملابس", "هاتف": "هواتف", "تلفون": "هواتف", "جوال": "هواتف", "حذاء": "احذيه", "جزمه": "احذيه", "شنطه": "شنط", "اكسسوار": "اكسسوارات", "الكتروني": "الكترونيات", "اكل": "ماكولات", "طعام": "ماكولات" };
@@ -276,7 +277,7 @@ async function showOrders() {
       showAuth(`<p style="font-size:18px;color:#063F3C"><b>🧾 طلباتي</b> ${pending ? `<span style="color:#c0392b;font-size:14px">(${pending} في الانتظار)</span>` : ""}</p>` + res.documents.map(o => `
         <div style="background:#fff;border-radius:14px;padding:14px;margin-bottom:12px">
           <b style="color:#063F3C">المجموع: ${money(o.total_price)} جنيه</b>
-          <p style="color:#555">الزبون: ${esc(o.customer_name || "غير معروف")} • <a href="https://wa.me/${cleanPhone(o.customer_phone)}" target="_blank" rel="noopener" style="color:#25D366;font-weight:bold">${esc(o.customer_phone || "")}</a></p>
+          <p style="color:#555">الزبون: ${esc(o.customer_name || "غير معروف")} • <a href="${waLink(o.customer_phone)}" style="color:#25D366;font-weight:bold">${esc(o.customer_phone || "")}</a></p>
           <p style="color:#555">${esc(o.note || "")} • الكمية: ${o.quantity || 1}</p>
           <p style="color:#555">العمولة: <b>${money(o.commission_amount)} جنيه</b> • الحالة: ${o.status === "confirmed" ? "✅ مؤكد" : "⏳ في الانتظار"}</p>
           ${o.status !== "confirmed" ? `<button data-confirm="${o.$id}" style="${btn}">تأكيد الطلب</button>` : ""}
@@ -472,7 +473,7 @@ window.checkout = async (mid, button) => {
     saveCart(); drawCart();
     drawer.style.display = "none";
     const msg = `طلب جديد من سوقنا\nالزبون: ${customer_name}\nالتلفون: ${customer_phone}\nالمتجر: ${r.merchant_name}\n${r.lines.join("\n")}\nالمجموع: ${money(r.total)} جنيه`;
-    location.href = `https://wa.me/${cleanPhone(r.whatsapp)}?text=${encodeURIComponent(msg)}`;
+    location.href = waLink(r.whatsapp, msg);
   } catch (e) {
     alert("الطلب ما اتسجل في النظام: " + e.message);
     if (button) { button.disabled = false; button.textContent = "اطلب واتساب"; }
@@ -503,7 +504,7 @@ async function showAdmin() {
         return `<div style="background:#fff;border-radius:14px;padding:14px;margin-bottom:12px">
           <b style="color:#063F3C">${esc(m.name)}</b> <span style="color:#999;font-size:13px">• ${esc(m.city || "")}</span>
           <p style="color:#555;margin:6px 0">الحالة: ${st === "approved" ? "✅ موافق" : st === "suspended" ? "⛔ موقوف" : "⏳ منتظر"} • الرصيد: <b>${money(m.balance)} جنيه</b> • العمولة: ${m.commission_rate ?? 3}%</p>
-          <p style="color:#555;margin:6px 0">واتساب: <a href="https://wa.me/${cleanPhone(m.whatsapp || m.phone)}" target="_blank" rel="noopener" style="color:#25D366;font-weight:bold">${esc(m.phone || "")}</a></p>
+          <p style="color:#555;margin:6px 0">واتساب: <a href="${waLink(m.whatsapp || m.phone)}" style="color:#25D366;font-weight:bold">${esc(m.phone || "")}</a></p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
             ${st !== "approved" ? `<button data-approve="${m.$id}" style="flex:1;border:0;background:#063F3C;color:#fff;border-radius:10px;padding:11px;font-weight:bold;font-family:Tahoma,Arial">✅ موافقة</button>` : `<button data-suspend="${m.$id}" style="flex:1;border:1px solid #c0392b;background:#fff;color:#c0392b;border-radius:10px;padding:11px;font-weight:bold;font-family:Tahoma,Arial">⛔ إيقاف</button>`}
             <button data-charge="${m.$id}" data-name="${esc(m.name)}" style="flex:1;border:0;background:#C9A227;color:#063F3C;border-radius:10px;padding:11px;font-weight:bold;font-family:Tahoma,Arial">💰 شحن رصيد</button>
@@ -587,4 +588,4 @@ document.getElementById("locationBtn").onclick = () => {
 document.getElementById("bellBtn").onclick = () => {
   if (myMerchant && (myMerchant.status || "").trim() === "approved") return showOrders();
   showToast(currentUser ? "ما عندك إشعارات جديدة" : "سجل دخولك كتاجر عشان تشوف طلباتك");
-}; 
+};
