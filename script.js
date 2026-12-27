@@ -547,15 +547,26 @@ document.getElementById("catsBtn").onclick = () => {
   box.scrollIntoView({ behavior: "smooth" });
 };
 document.getElementById("locationBtn").onclick = () => {
-  const cities = [...new Map(Object.values(merchants).map(m => (m.city || "").trim()).filter(Boolean).map(c => [normCat(c), c])).values()];
-  if (!cities.length) return showToast("لسه ما في مدن مسجلة");
-  const choice = prompt("اكتب رقم مدينتك:\n" + cities.map((c, i) => (i + 1) + ". " + c).join("\n") + "\n0. كل المدن", "0");
-  if (choice === null) return;
-  const n = Number(choice);
-  cityFilter = n >= 1 && n <= cities.length ? cities[n - 1] : "";
-  document.getElementById("locationBtn").textContent = cityFilter ? "📍 " + cityFilter + " ▾" : "📍 اختر موقعك ▾";
-  draw();
-  box.scrollIntoView({ behavior: "smooth" });
+  const allCities = ["الخرطوم", "أم درمان", "بحري", "أمبدة", "كرري", "جبل أولياء", "عطبرة", "الدامر", "شندي", "بربر", "أبو حمد", "بورتسودان", "سواكن", "كسلا", "حلفا الجديدة", "القضارف", "ود مدني", "الحصاحيصا", "المناقل", "رفاعة", "سنار", "كوستي", "ربك", "الدويم", "القطينة", "الأبيض", "أم روابة", "الرهد", "نيالا", "الفاشر", "الجنينة", "زالنجي", "الضعين", "دنقلا", "كريمة", "مروي", "وادي حلفا"];
+  const merchantCities = Object.values(merchants).map(m => (m.city || "").trim()).filter(Boolean);
+  const cities = [...new Map(allCities.concat(merchantCities).map(c => [normCat(c), c])).values()];
+  authBox.innerHTML = `<div style="position:absolute;bottom:0;right:0;left:0;background:#FFF9EF;border-radius:22px 22px 0 0;padding:20px;max-height:88%;overflow:auto" dir="rtl">
+    <div style="display:flex;justify-content:space-between"><strong style="font-size:20px;color:#063F3C">📍 اختر مدينتك</strong><span id="closeCities" style="font-size:22px;cursor:pointer">✕</span></div>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px">
+      <button data-city="" style="border:0;background:#063F3C;color:#fff;border-radius:30px;padding:11px 18px;font-size:15px;font-weight:bold;font-family:Tahoma,Arial">كل المدن</button>
+      ${cities.map(c => `<button data-city="${esc(c)}" style="border:1px solid #063F3C;background:${normCat(c) === normCat(cityFilter) ? "#C9A227" : "#fff"};color:#063F3C;border-radius:30px;padding:11px 18px;font-size:15px;font-weight:bold;font-family:Tahoma,Arial">${esc(c)}</button>`).join("")}
+    </div>
+  </div>`;
+  authBox.style.display = "block";
+  document.getElementById("closeCities").onclick = () => authBox.style.display = "none";
+  authBox.querySelectorAll("[data-city]").forEach(b => b.onclick = () => {
+    cityFilter = b.dataset.city;
+    document.getElementById("locationBtn").textContent = cityFilter ? "📍 " + cityFilter + " ▾" : "📍 اختر موقعك ▾";
+    authBox.style.display = "none";
+    draw();
+    box.scrollIntoView({ behavior: "smooth" });
+    if (cityFilter && !box.innerHTML) showToast("لسه ما في منتجات في " + cityFilter);
+  });
 };
 document.getElementById("bellBtn").onclick = () => {
   if (myMerchant && (myMerchant.status || "").trim() === "approved") return showOrders();
