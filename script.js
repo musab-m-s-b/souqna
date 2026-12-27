@@ -519,35 +519,28 @@ async function showAdmin() {
 }
 adminBtn.onclick = showAdmin;
 
-// ===== أزرار الواجهة =====
-document.querySelectorAll("a, button").forEach(el => {
-  const t = el.textContent.trim();
-  if (t.includes("ابدأ الآن") || t.includes("سجل متجرك") || t.includes("انضم كتاجر")) {
-    el.addEventListener("click", e => { e.preventDefault(); currentUser ? merchantHome() : registerForm(); });
-  }
-  if (t.includes("تسوق الآن") || t.includes("تصفح المنتجات")) {
-    el.addEventListener("click", e => { e.preventDefault(); box.scrollIntoView({ behavior: "smooth" }); });
-  }
-});
-// ===== ربط أزرار الشريط التحت والفوق =====
+// ===== ربط أزرار الواجهة =====
 function bindLeaf(match, fn) {
-  document.querySelectorAll("a, button, div, span, p").forEach(el => {
-    if (el.children.length === 0 && match(el.textContent.trim())) {
-      el.style.cursor = "pointer";
-      el.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); fn(); });
-    }
-  });
+  const els = [...document.querySelectorAll("a, button, div, span, p, li")]
+    .filter(el => match(el.textContent.trim()))
+    .sort((a, b) => a.textContent.trim().length - b.textContent.trim().length);
+  const el = els[0];
+  if (el) {
+    el.style.cursor = "pointer";
+    el.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); fn(); });
+  }
 }
-bindLeaf(t => t === "+", () => {
+bindLeaf(t => t === "+" || t.includes("ابدأ الآن") || t.includes("سجل متجرك") || t.includes("انضم كتاجر"), () => {
   if (!currentUser) return registerForm();
   if (myMerchant && (myMerchant.status || "").trim() === "approved") return productForm(null);
   merchantHome();
 });
-bindLeaf(t => t === "حسابي", () => currentUser ? merchantHome() : loginForm());
-bindLeaf(t => t === "الرئيسية", () => window.scrollTo({ top: 0, behavior: "smooth" }));
-bindLeaf(t => t === "التصنيفات", () => document.querySelector(".cat")?.scrollIntoView({ behavior: "smooth", block: "center" }));
+bindLeaf(t => t.includes("حسابي"), () => currentUser ? merchantHome() : loginForm());
+bindLeaf(t => t.includes("الرئيسية"), () => window.scrollTo({ top: 0, behavior: "smooth" }));
+bindLeaf(t => t.includes("التصنيفات"), () => document.querySelector(".cat")?.scrollIntoView({ behavior: "smooth", block: "center" }));
+bindLeaf(t => t.includes("تسوق الآن") || t.includes("تصفح المنتجات"), () => box.scrollIntoView({ behavior: "smooth" }));
 bindLeaf(t => t.includes("اختر موقعك"), () => {
-  const cities = [...new Set(Object.values(merchants).map(m => (m.city || "").trim()).filter(Boolean))];
+  const cities = [...new Map(Object.values(merchants).map(m => (m.city || "").trim()).filter(Boolean).map(c => [normCat(c), c])).values()];
   if (!cities.length) return showToast("لسه ما في مدن مسجلة");
   const choice = prompt("اكتب رقم مدينتك:\n" + cities.map((c, i) => (i + 1) + ". " + c).join("\n") + "\n0. كل المدن", "0");
   if (choice === null) return;
