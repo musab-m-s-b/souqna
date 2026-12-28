@@ -1101,3 +1101,196 @@ function merchantHome() {
   };
 }
 draw();
+// ===== شحن المحفظة ببنكك =====
+const PAY = {
+  bank: "بنكك",
+  account: "6731181",
+  name: "مصعب محمد احمد عبدالقادر",
+  whatsapp: "249997324269",
+  min: 5000
+};
+
+function topupBox() {
+  return `
+  <div style="background:#EAF3F1;border:2px solid #063F3C;border-radius:16px;padding:16px;margin-top:14px">
+    <b style="color:#063F3C;font-size:17px">💰 اشحن محفظتك عشان متجرك يشتغل</b>
+    <p style="color:#555;line-height:1.9;margin:10px 0">
+      حوّل في <b>${PAY.bank}</b> لحساب:<br>
+      <b style="font-size:24px;color:#063F3C;letter-spacing:1px">${PAY.account}</b>
+      <button id="copyAccount" style="border:1px solid #063F3C;background:#fff;color:#063F3C;border-radius:10px;padding:6px 12px;font-weight:bold;font-family:Tahoma,Arial;margin-right:8px">نسخ</button><br>
+      الاسم: <b>${PAY.name}</b><br>
+      أقل مبلغ شحن: <b>${money(PAY.min)} جنيه</b>، والعمولة بتتخصم من رصيدك مع كل طلب مؤكد بس.
+    </p>
+    <input id="topupAmount" type="number" min="${PAY.min}" value="${PAY.min}" placeholder="المبلغ الحوّلتو" style="${inp}">
+    <button id="doTopup" style="width:100%;padding:14px;margin-top:6px;border:0;border-radius:12px;background:#25D366;color:#fff;font-size:16px;font-weight:bold;font-family:Tahoma,Arial">✅ حوّلت، أرسل الإشعار</button>
+    <p style="color:#888;font-size:13px;margin:10px 0 0">بعد ما ترسل الإشعار ونتأكد من التحويل، محفظتك بتتشحن ومتجرك بيشتغل طوالي.</p>
+  </div>`;
+}
+
+function bindTopup() {
+  const copyBtn = document.getElementById("copyAccount");
+  if (copyBtn) copyBtn.onclick = async () => {
+    try { await navigator.clipboard.writeText(PAY.account); showToast("📋 اتنسخ رقم الحساب"); }
+    catch (e) { prompt("انسخ رقم الحساب:", PAY.account); }
+  };
+  const topupBtn = document.getElementById("doTopup");
+  if (topupBtn) topupBtn.onclick = async () => {
+    const amount = Math.round(Number(document.getElementById("topupAmount").value) || 0);
+    if (amount < PAY.min) return alert("أقل مبلغ شحن " + money(PAY.min) + " جنيه");
+    topupBtn.disabled = true;
+    topupBtn.textContent = "جاري تسجيل الطلب...";
+    try {
+      await callFn({ action: "requestTopup", amount });
+      const msg = "إشعار شحن سوقنا 💰\nالمتجر: " + myMerchant.name +
+        "\nالمدينة: " + (myMerchant.city || "") +
+        "\nرقم التاجر: " + (myMerchant.phone || "") +
+        "\nالمبلغ: " + money(amount) + " جنيه\nحوّلت في بنكك لحساب " + PAY.account +
+        "\nبرسل ليك صورة الإشعار هسي 👇";
+      location.href = waLink(PAY.whatsapp, msg);
+    } catch (e) {
+      alert("ما قدرنا نسجل طلب الشحن: " + e.message);
+      topupBtn.disabled = false;
+      topupBtn.textContent = "✅ حوّلت، أرسل الإشعار";
+    }
+  };
+}
+
+function merchantHome() {
+  if (!myMerchant) {
+    showAuth(`<p style="color:#063F3C">حسابك موجود، باقي تكمل بيانات متجرك:</p><input id="cStore" maxlength="60" placeholder="اسم المتجر" style="${inp}"><input id="cCity" maxlength="60" placeholder="المدينة / الحي" style="${inp}"><input id="cPhone" type="tel" placeholder="رقم الواتساب" style="${inp}"><button id="doComplete" style="${btn}">إكمال تسجيل المتجر</button><button id="doLogout" style="${btn2}">تسجيل الخروج</button>`);
+    document.getElementById("doComplete").onclick = async e => {
+      const name = document.getElementById("cStore").value.trim();
+      const city = document.getElementById("cCity").value.trim();
+      const phone = cleanPhone(document.getElementById("cPhone").value);
+      if (!name || !city || phone.length < 10) return alert("املأ كل الخانات صاح");
+      e.target.disabled = true;
+      try {
+        await callFn({ action: "registerMerchant", name, city, phone });
+        await loadMe(); merchantHome();
+      } catch (err) { alert("ما قدرنا نكمل التسجيل: " + err.message); e.target.disabled = false; }
+    };
+  } else {
+    const approved = (myMerchant.status || "").trim() === "approved";
+    const lowBalance = !(myBalance == null ? hasCredit(myMerchant) : Number(myBalance) > 0);
+    showAuth(`<p style="font-size:18px;color:#063F3C"><b>${esc(myMerchant.name)}</b> • ${esc(myMerchant.city || "")} ${ratingOf(myMerchant.$id)}</p>
+      <p style="color:#555">${approved ? "✅ متجرك موافق عليهو وشغال" : "⏳ متجرك بيشتغل أول ما تشحن محفظتك"}</p>
+      <p style="color:#555">رصيدك: <b>${myBalance == null ? "—" : money(myBalance) + " جنيه"}</b> • رسوم التوصيل: <b>${Number(myMerchant.delivery_fee) > 0 ? money(myMerchant.delivery_fee) + " جنيه" : "مجاناً"}</b></p>
+      ${approved && lowBalance ? `<p style="color:#c0392b">⚠️ رصيدك خلص، منتجاتك ما حتظهر للزبائن لحدي ما تشحن</p>` : ""}
+      ${approved ? `<button id="goAddProduct" style="${btn}">➕ إضافة منتج</button><button id="goMyProducts" style="${btn2}">📦 منتجاتي</button><button id="goOrders" style="${btn2}">🧾 طلباتي وتأكيدها</button><button id="goCoupons" style="${btn2}">🎟️ كوبونات الخصم</button><button id="goDeliveryFee" style="${btn2}">🚚 رسوم التوصيل</button><button id="shareMyStore" style="${btn2}">🔗 شارك رابط متجري</button>` : ""}
+      ${(!approved || lowBalance) ? topupBox() : `<button id="goTopup" style="${btn2}">💰 شحن المحفظة</button><div id="topupArea"></div>`}
+      <button id="doLogout" style="${btn2}">تسجيل الخروج</button>`);
+    bindTopup();
+    const goTopup = document.getElementById("goTopup");
+    if (goTopup) goTopup.onclick = () => {
+      document.getElementById("topupArea").innerHTML = topupBox();
+      goTopup.style.display = "none";
+      bindTopup();
+    };
+    if (approved) {
+      document.getElementById("goAddProduct").onclick = () => productForm(null);
+      document.getElementById("goMyProducts").onclick = showMyProducts;
+      document.getElementById("goOrders").onclick = showOrders;
+      document.getElementById("goCoupons").onclick = showCoupons;
+      document.getElementById("goDeliveryFee").onclick = async () => {
+        const answer = prompt("رسوم التوصيل كم جنيه؟ اكتب 0 لو التوصيل مجاناً", String(Number(myMerchant.delivery_fee) || 0));
+        if (answer === null) return;
+        try {
+          const r = await callFn({ action: "setDeliveryFee", delivery_fee: answer });
+          myMerchant.delivery_fee = r.delivery_fee;
+          await refreshData();
+          showToast("🚚 اتحدثت رسوم التوصيل");
+          merchantHome();
+        } catch (err) { alert(err.message); }
+      };
+      document.getElementById("shareMyStore").onclick = () => shareText(myMerchant.name, "شوف منتجات " + myMerchant.name + " في سوقنا", storeLink(myMerchant.$id));
+    }
+  }
+  document.getElementById("doLogout").onclick = async () => {
+    await account.deleteSession("current");
+    currentUser = null; myMerchant = null;
+    merchantBtn.textContent = "🏪 أنا تاجر";
+    authBox.style.display = "none";
+  };
+}
+
+async function showAdmin() {
+  showAuth(`<p style="color:#555">جاري جلب البيانات...</p>`);
+  try {
+    const r = await callFn({ action: "adminList" });
+    const list = r.merchants || [];
+    const topups = r.topups || [];
+    const reports = r.reports || [];
+    const pending = list.filter(m => (m.status || "").trim() !== "approved").length;
+    showAuth(`<p style="font-size:18px;color:#063F3C"><b>👑 لوحة الأدمن</b> <span style="color:#555;font-size:14px">(${list.length} تاجر${pending ? "، " + pending + " منتظر" : ""})</span></p>` +
+      (topups.length ? `<p style="color:#c0392b;font-weight:bold">💰 طلبات شحن منتظرة (${topups.length})</p>` + topups.map(t => `
+        <div style="background:#FFF3CD;border:2px solid #C9A227;border-radius:14px;padding:14px;margin-bottom:12px">
+          <b style="color:#063F3C">${esc(t.merchant_name || "")}</b>
+          <p style="color:#555;margin:6px 0">المبلغ: <b style="font-size:18px">${money(t.amount)} جنيه</b> • واتساب: <a href="${waLink(t.phone)}" style="color:#25D366;font-weight:bold">${esc(t.phone || "")}</a></p>
+          <div style="display:flex;gap:8px;margin-top:10px">
+            <button data-approve-topup="${t.$id}" style="flex:1;border:0;background:#063F3C;color:#fff;border-radius:10px;padding:12px;font-weight:bold;font-family:Tahoma,Arial">✅ وصل التحويل، اشحن</button>
+            <button data-reject-topup="${t.$id}" style="flex:1;border:1px solid #c0392b;background:#fff;color:#c0392b;border-radius:10px;padding:12px;font-weight:bold;font-family:Tahoma,Arial">❌ ما وصل</button>
+          </div>
+        </div>`).join("") : "") +
+      (reports.length ? `<p style="color:#c0392b;font-weight:bold">🚩 بلاغات (${reports.length})</p>` + reports.map(x => {
+        const p = products.find(y => y.$id === x.product_id);
+        return `<div style="background:#fff;border-radius:14px;padding:12px;margin-bottom:10px">
+          <b style="color:#063F3C">${esc(p ? p.name : x.product_id)}</b>
+          <p style="color:#555;margin:6px 0">${esc(x.reason || "")}${x.customer_phone ? " • " + esc(x.customer_phone) : ""}</p>
+          <button data-delete-report="${x.$id}" style="border:1px solid #063F3C;background:#fff;color:#063F3C;border-radius:10px;padding:9px 14px;font-weight:bold;font-family:Tahoma,Arial">تم التعامل معاهو</button>
+        </div>`;
+      }).join("") : "") +
+      (list.length ? list.map(m => {
+        const st = (m.status || "").trim();
+        return `<div style="background:#fff;border-radius:14px;padding:14px;margin-bottom:12px">
+          <b style="color:#063F3C">${esc(m.name)}</b> <span style="color:#999;font-size:13px">• ${esc(m.city || "")}</span>
+          <p style="color:#555;margin:6px 0">الحالة: ${st === "approved" ? "✅ موافق" : st === "suspended" ? "⛔ موقوف" : "⏳ منتظر الشحن"} • الرصيد: <b>${money(m.balance)} جنيه</b> • العمولة: ${m.commission_rate ?? 3}%</p>
+          <p style="color:#555;margin:6px 0">واتساب: <a href="${waLink(m.whatsapp || m.phone)}" style="color:#25D366;font-weight:bold">${esc(m.phone || "")}</a></p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            ${st !== "approved" ? `<button data-approve="${m.$id}" style="flex:1;border:0;background:#063F3C;color:#fff;border-radius:10px;padding:11px;font-weight:bold;font-family:Tahoma,Arial">✅ موافقة</button>` : `<button data-suspend="${m.$id}" style="flex:1;border:1px solid #c0392b;background:#fff;color:#c0392b;border-radius:10px;padding:11px;font-weight:bold;font-family:Tahoma,Arial">⛔ إيقاف</button>`}
+            <button data-charge="${m.$id}" data-name="${esc(m.name)}" style="flex:1;border:0;background:#C9A227;color:#063F3C;border-radius:10px;padding:11px;font-weight:bold;font-family:Tahoma,Arial">💰 شحن رصيد</button>
+            <button data-rate="${m.$id}" data-name="${esc(m.name)}" style="flex:1;border:1px solid #063F3C;background:#fff;color:#063F3C;border-radius:10px;padding:11px;font-weight:bold;font-family:Tahoma,Arial">٪ العمولة</button>
+          </div>
+        </div>`;
+      }).join("") : `<p style="color:#555">ما في تجار مسجلين لسه.</p>`));
+    authBox.querySelectorAll("[data-approve-topup]").forEach(b => b.onclick = async () => {
+      if (!confirm("متأكد التحويل وصلك في بنكك؟")) return;
+      b.disabled = true; b.textContent = "جاري الشحن...";
+      try {
+        const x = await callFn({ action: "adminApproveTopup", topup_id: b.dataset.approveTopup });
+        await refreshData();
+        showToast("💰 اتشحن " + money(x.amount) + " لـ " + x.merchant_name);
+        showAdmin();
+      } catch (e) { alert("ما قدرنا نشحن: " + e.message); showAdmin(); }
+    });
+    authBox.querySelectorAll("[data-reject-topup]").forEach(b => b.onclick = async () => {
+      if (!confirm("ترفض طلب الشحن دا؟")) return;
+      try { await callFn({ action: "adminRejectTopup", topup_id: b.dataset.rejectTopup }); showAdmin(); }
+      catch (e) { alert(e.message); }
+    });
+    authBox.querySelectorAll("[data-delete-report]").forEach(b => b.onclick = async () => {
+      try { await callFn({ action: "adminDeleteReport", report_id: b.dataset.deleteReport }); showAdmin(); }
+      catch (e) { alert(e.message); }
+    });
+    const update = async (id, data, msg) => {
+      try {
+        await callFn({ action: "adminUpdateMerchant", merchant_id: id, ...data });
+        await refreshData();
+        showToast(msg);
+        showAdmin();
+      } catch (e) { alert("ما قدرنا ننفذ: " + e.message); }
+    };
+    authBox.querySelectorAll("[data-approve]").forEach(b => b.onclick = () => update(b.dataset.approve, { status: "approved" }, "✅ تمت الموافقة"));
+    authBox.querySelectorAll("[data-suspend]").forEach(b => b.onclick = () => { if (confirm("توقف التاجر دا؟ منتجاتو حتختفي")) update(b.dataset.suspend, { status: "suspended" }, "⛔ اتوقف التاجر"); });
+    authBox.querySelectorAll("[data-charge]").forEach(b => b.onclick = () => {
+      const amount = Math.round(Number(prompt("تشحن كم جنيه لـ " + b.dataset.name + "؟ (بالسالب للخصم)", "5000")));
+      if (amount) update(b.dataset.charge, { add_balance: amount }, "💰 اتشحن " + money(amount) + " جنيه");
+    });
+    authBox.querySelectorAll("[data-rate]").forEach(b => b.onclick = () => {
+      const answer = prompt("عمولة " + b.dataset.name + " كم في المية؟", "3");
+      if (answer === null || !answer.trim()) return;
+      const rate = Number(answer);
+      if (rate >= 0 && rate <= 50) update(b.dataset.rate, { commission_rate: rate }, "٪ بقت العمولة " + rate + "%");
+    });
+  } catch (e) { alert("ما قدرنا نفتح لوحة الأدمن: " + e.message); }
+}
+adminBtn.onclick = showAdmin;
