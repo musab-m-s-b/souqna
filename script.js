@@ -588,7 +588,7 @@ window.checkout = async (mid, button) => {
 };
 
 // ===== لوحة الأدمن =====
-const ADMIN_ID = "6b2a1243003e12c01fbe";
+const ADMIN_ID = "6b324b54000e964a0fb3";
 const adminBtn = document.createElement("button");
 adminBtn.textContent = "👑 الأدمن";
 adminBtn.style.cssText = "display:none;position:fixed;bottom:148px;left:18px;z-index:190;background:#C9A227;color:#063F3C;border:0;padding:13px 18px;border-radius:30px;font-size:15px;font-weight:bold;font-family:Tahoma,Arial";
