@@ -738,3 +738,366 @@ floatBtns.forEach(b => {
   }, true);
 });
 collapseFloats();
+// ===== تحديث: خيارات + كوبون + توصيل + تقييم + بلاغ + مميز =====
+let reviews = [];
+const optsOf = p => String(p.options || "").split(",").map(x => x.trim()).filter(Boolean);
+const ratingOf = mid => {
+  const list = reviews.filter(r => r.merchant_id === mid);
+  if (!list.length) return "";
+  const avg = list.reduce((s, r) => s + Number(r.rating || 0), 0) / list.length;
+  return "⭐ " + avg.toFixed(1) + " (" + list.length + ")";
+};
+async function loadReviews() {
+  try {
+    const r = await databases.listDocuments(DB, "reviews", [Query.limit(100), Query.orderDesc("$createdAt")]);
+    reviews = r.documents;
+    draw();
+  } catch (e) {}
+}
+loadReviews();
+cart.forEach(i => { if (!i.key) i.key = i.id + "|" + (i.variant || ""); });
+
+function draw() {
+  const q = input.value.trim();
+  document.getElementById("clearStore").style.display = storeFilter ? "block" : "none";
+  let list = products.filter(p => {
+    const m = merchants[p.merchant_id];
+    const ok = m && (m.status || "").trim() === "approved" && hasCredit(m);
+    const hay = [p.name, p.description, p.category, m?.name, m?.city].join(" ");
+    return ok && p.is_available !== false && (!storeFilter || p.merchant_id === storeFilter) && (!favOnly || favorites.includes(p.$id)) && (!cat || normCat(p.category) === normCat(cat)) && (!cityFilter || normCat(m.city) === normCat(cityFilter)) && hay.includes(q);
+  });
+  list = [...list].sort((a, b) => (b.is_featured ? 1 : 0) - (a.is_featured ? 1 : 0));
+  if (sortMode === "low") list.sort((a, b) => Number(a.price) - Number(b.price));
+  if (sortMode === "high") list.sort((a, b) => Number(b.price) - Number(a.price));
+  status.textContent = list.length ? "" : (favOnly ? "ما عندك منتجات في المفضلة" : "ما لقينا منتج مطابق");
+  box.innerHTML = list.map(p => {
+    const m = merchants[p.merchant_id];
+    const img = imgOf(p);
+    const out = Number(p.stock || 0) <= 0;
+    return `<div onclick="openProduct('${p.$id}')" style="cursor:pointer;position:relative">
+      <button onclick="event.stopPropagation();toggleFav('${p.$id}')" style="position:absolute;top:8px;left:8px;z-index:2;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.92);font-size:18px">${favorites.includes(p.$id) ? "❤️" : "🤍"}</button>
+      ${p.is_featured ? `<span style="position:absolute;top:8px;right:8px;z-index:2;background:#C9A227;color:#063F3C;font-size:12px;font-weight:bold;padding:4px 10px;border-radius:20px">⭐ مميز</span>` : ""}
+      ${img ? `<img src="${esc(img)}" onerror="this.remove()" style="width:100%;height:140px;object-fit:contain;background:#fff;border-radius:12px">` : `<div style="width:100%;height:140px;background:#EAF3F1;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:44px">🛍️</div>`}
+      <h3 style="margin:10px 0 4px;color:#063F3C">${esc(p.name)}</h3>
+      <p style="margin:0;color:#999;font-size:14px">${esc(p.category || "")}</p>
+      <p style="margin:4px 0 0;color:#063F3C;font-size:13px">🏪 ${esc(m.name)} • ${esc(m.city || "")} ${ratingOf(p.merchant_id)}</p>
+      ${discountOf(p) ? `<p style="margin:8px 0 0">${discountBadge(p)}</p>` : ""}
+      <b style="display:block;margin:8px 0;color:#C9A227;font-size:18px">${money(p.price)} جنيه</b>
+      ${out ? `<p style="color:#c0392b;font-size:13px;margin:0 0 8px">الكمية خلصت</p>` : ""}
+      <button onclick="event.stopPropagation();addCart('${p.$id}')" ${out ? "disabled style='opacity:.5'" : ""}>أضف للسلة</button></div>`;
+  }).join("");
+}
+
+window.addCart = (id, variant) => {
+  const p = products.find(x => x.$id === id);
+  if (!p) return;
+  const opts = optsOf(p);
+  if (opts.length && !variant) return openProduct(id);
+  variant = variant || "";
+  const key = id + "|" + variant;
+  const inCart = cart.filter(i => i.id === id).reduce((s, i) => s + i.qty, 0);
+  if (inCart >= Number(p.stock || 0)) return showToast("⚠️ دي كل الكمية المتوفرة");
+  const found = cart.find(i => i.key === key);
+  const m = merchants[p.merchant_id];
+  if (found) found.qty++;
+  else cart.push({ key, id, variant, name: p.name, price: Number(p.price), qty: 1, merchant_id: p.merchant_id || "", merchant: (m && m.name) || p.merchant_name || "", phone: (m && (m.whatsapp || m.phone)) || p.merchant_phone || "" });
+  saveCart(); showToast("🛒 اتضاف للسلة: " + p.name + (variant ? " (" + variant + ")" : ""));
+};
+
+window.changeQty = (key, d) => {
+  const item = cart.find(i => i.key === key);
+  if (!item) return;
+  const p = products.find(x => x.$id === item.id);
+  const inCart = cart.filter(i => i.id === item.id).reduce((s, i) => s + i.qty, 0);
+  if (d > 0 && p && inCart >= Number(p.stock || 0)) return showToast("⚠️ دي كل الكمية المتوفرة");
+  item.qty += d;
+  if (item.qty <= 0) cart = cart.filter(i => i.key !== key);
+  saveCart(); drawCart();
+};
+
+const couponByMerchant = {};
+function drawCart() {
+  const items = document.getElementById("cartItems");
+  if (!cart.length) { items.innerHTML = "<p style='text-align:center;color:#888'>سلتك فاضية، ضيف منتج أول</p>"; return; }
+  const groups = {};
+  cart.forEach(i => { const k = i.merchant_id || "x"; (groups[k] = groups[k] || []).push(i); });
+  items.innerHTML = Object.entries(groups).map(([key, list]) => {
+    const subtotal = list.reduce((s, i) => s + i.price * i.qty, 0);
+    const fee = Math.max(0, Number(merchants[key]?.delivery_fee) || 0);
+    return `<div style="margin-bottom:22px"><b style="color:#063F3C">🏪 ${esc(list[0].merchant || "تاجر سوقنا")}</b><div style="margin-top:10px">` +
+    list.map(i => `<div style="background:#fff;border-radius:14px;padding:12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center"><div><b style="color:#063F3C">${esc(i.name)}${i.variant ? " (" + esc(i.variant) + ")" : ""}</b><br><span style="color:#C9A227;font-weight:bold">${money(i.price * i.qty)} جنيه</span></div><div style="display:flex;gap:10px;align-items:center;font-size:18px"><button onclick="changeQty('${esc(i.key)}',1)" style="width:32px;height:32px;border-radius:50%;border:0;background:#EAF3F1">+</button><b>${i.qty}</b><button onclick="changeQty('${esc(i.key)}',-1)" style="width:32px;height:32px;border-radius:50%;border:0;background:#EAF3F1">−</button></div></div>`).join("") +
+    `</div>
+    <input data-coupon="${key}" placeholder="🎟️ عندك كوبون خصم؟ اكتبو هنا" value="${esc(couponByMerchant[key] || "")}" style="${inp};text-transform:uppercase">
+    <div style="color:#555;margin:8px 0">المجموع: ${money(subtotal)} جنيه${fee ? " + توصيل " + money(fee) + " جنيه" : " • التوصيل مجاناً"}</div>
+    <div style="font-weight:bold;color:#063F3C;margin:10px 0">الإجمالي قبل الخصم: ${money(subtotal + fee)} جنيه</div>
+    <button onclick="checkout('${key}', this)" style="background:#25D366;color:#fff;border:0;width:100%;padding:14px;border-radius:12px;font-size:16px;font-weight:bold;font-family:Tahoma,Arial">اطلب واتساب</button></div>`;
+  }).join("");
+  items.querySelectorAll("[data-coupon]").forEach(el => el.oninput = () => couponByMerchant[el.dataset.coupon] = el.value.trim().toUpperCase());
+}
+
+window.checkout = async (mid, button) => {
+  if (ordering) return;
+  const items = cart.filter(i => i.merchant_id === mid);
+  if (!items.length) return;
+  const customer_name = (prompt("اسمك شنو؟", localStorage.getItem("souqna_name") || "") || "").trim().slice(0, 60);
+  if (!customer_name) return alert("اكتب اسمك عشان التاجر يعرف الطلب من منو");
+  localStorage.setItem("souqna_name", customer_name);
+  const customer_phone = cleanPhone(prompt("رقم تلفونك؟", localStorage.getItem("souqna_phone") || "") || "");
+  if (customer_phone.length < 10) return alert("اكتب رقم تلفون صاح عشان التاجر يتواصل معاك");
+  localStorage.setItem("souqna_phone", customer_phone);
+  ordering = true;
+  if (button) { button.disabled = true; button.textContent = "جاري إرسال الطلب..."; }
+  try {
+    const r = await callFn({
+      action: "createOrder", customer_name, customer_phone,
+      coupon_code: couponByMerchant[mid] || "",
+      items: items.map(i => ({ product_id: i.id, qty: i.qty, variant: i.variant || "" }))
+    });
+    cart = cart.filter(i => i.merchant_id !== mid);
+    delete couponByMerchant[mid];
+    saveCart(); drawCart();
+    drawer.style.display = "none";
+    const msg = `طلب جديد من سوقنا\nالزبون: ${customer_name}\nالتلفون: ${customer_phone}\nالمتجر: ${r.merchant_name}\n${r.lines.join("\n")}\nالمجموع: ${money(r.total)} جنيه`;
+    location.href = waLink(r.whatsapp, msg);
+  } catch (e) {
+    alert("الطلب ما اتسجل في النظام: " + e.message);
+    if (button) { button.disabled = false; button.textContent = "اطلب واتساب"; }
+  } finally { ordering = false; }
+};
+
+window.openProduct = id => {
+  const p = products.find(x => x.$id === id);
+  if (!p) return;
+  const m = merchants[p.merchant_id] || {};
+  const img = imgOf(p);
+  const out = Number(p.stock || 0) <= 0;
+  const opts = optsOf(p);
+  const storeReviews = reviews.filter(r => r.merchant_id === p.merchant_id);
+  detailBox.innerHTML = `
+    <div style="position:absolute;bottom:0;right:0;left:0;background:#FFF9EF;border-radius:22px 22px 0 0;padding:20px;max-height:90%;overflow:auto" dir="rtl">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong style="font-size:20px;color:#063F3C">${esc(p.name)} ${p.is_featured ? "⭐" : ""}</strong>
+        <span id="closeDetail" style="font-size:22px;cursor:pointer">✕</span>
+      </div>
+      ${img ? `<img src="${esc(img)}" onerror="this.remove()" style="width:100%;max-height:320px;object-fit:contain;border-radius:16px;background:#fff;margin-top:12px">` : ""}
+      ${discountOf(p) ? `<p style="margin:14px 0 0">${discountBadge(p)} جنيه</p>` : ""}
+      <b style="display:block;margin:8px 0 6px;color:#C9A227;font-size:24px">${money(p.price)} جنيه</b>
+      <p style="margin:0;color:#063F3C">🏪 ${esc(m.name || p.merchant_name || "")}${m.city ? " • " + esc(m.city) : ""} ${ratingOf(p.merchant_id)}</p>
+      <p style="margin:6px 0 0;color:#555;font-size:14px">${Number(m.delivery_fee) > 0 ? "🚚 رسوم التوصيل: " + money(m.delivery_fee) + " جنيه" : "🚚 التوصيل مجاناً"}</p>
+      <p style="margin:6px 0 0;color:${out ? "#c0392b" : "#555"};font-size:14px">${out ? "❌ الكمية خلصت" : "المتوفر: " + p.stock}</p>
+      ${p.description ? `<p style="margin:14px 0 0;color:#333;line-height:1.9;background:#fff;border-radius:14px;padding:14px">${esc(p.description)}</p>` : ""}
+      ${opts.length ? `<p style="margin:14px 0 6px;color:#063F3C;font-weight:bold">اختار الخيار:</p><div style="display:flex;flex-wrap:wrap;gap:8px">${opts.map((o, i) => `<button data-opt="${esc(o)}" style="border:1px solid #063F3C;background:${i === 0 ? "#C9A227" : "#fff"};color:#063F3C;border-radius:30px;padding:10px 18px;font-weight:bold;font-family:Tahoma,Arial">${esc(o)}</button>`).join("")}</div>` : ""}
+      <button id="detailAdd" style="${btn};${out ? "opacity:.5" : ""}" ${out ? "disabled" : ""}>🛒 أضف للسلة</button>
+      <div style="display:flex;gap:8px">
+        <button id="detailFav" style="${btn2};flex:1">${favorites.includes(id) ? "❤️ في المفضلة" : "🤍 المفضلة"}</button>
+        <button id="detailShare" style="${btn2};flex:1">🔗 شارك المنتج</button>
+      </div>
+      <button id="detailStore" style="${btn2}">🏪 شوف كل منتجات المتجر</button>
+      <button id="detailRate" style="${btn2}">⭐ قيّم المتجر</button>
+      ${currentUser && currentUser.$id === ADMIN_ID ? `<button id="detailFeatured" style="${btn2}">${p.is_featured ? "⭐ شيل التمييز" : "⭐ ميّز المنتج"}</button>` : ""}
+      <button id="detailReport" style="width:100%;padding:10px;margin-top:8px;border:0;background:none;color:#c0392b;font-size:14px;font-family:Tahoma,Arial">🚩 بلاغ عن المنتج دا</button>
+      ${storeReviews.length ? `<p style="margin:16px 0 8px;color:#063F3C;font-weight:bold">تقييمات المتجر ${ratingOf(p.merchant_id)}</p>` + storeReviews.slice(0, 10).map(r => `<div style="background:#fff;border-radius:14px;padding:12px;margin-bottom:8px"><b style="color:#063F3C">${esc(r.customer_name)}</b> ${"⭐".repeat(Math.min(5, Number(r.rating) || 0))}${r.comment ? `<p style="margin:6px 0 0;color:#555">${esc(r.comment)}</p>` : ""}</div>`).join("") : ""}
+    </div>`;
+  detailBox.style.display = "block";
+  let chosen = opts[0] || "";
+  detailBox.querySelectorAll("[data-opt]").forEach(b => b.onclick = () => {
+    chosen = b.dataset.opt;
+    detailBox.querySelectorAll("[data-opt]").forEach(x => x.style.background = x === b ? "#C9A227" : "#fff");
+  });
+  document.getElementById("closeDetail").onclick = () => detailBox.style.display = "none";
+  const addBtn = document.getElementById("detailAdd");
+  if (addBtn && !out) addBtn.onclick = () => { addCart(id, chosen); detailBox.style.display = "none"; };
+  document.getElementById("detailFav").onclick = () => { toggleFav(id); openProduct(id); };
+  document.getElementById("detailShare").onclick = () => shareProduct(id);
+  document.getElementById("detailStore").onclick = () => {
+    storeFilter = p.merchant_id;
+    detailBox.style.display = "none";
+    draw();
+    box.scrollIntoView({ behavior: "smooth" });
+  };
+  document.getElementById("detailRate").onclick = async () => {
+    const customer_name = (prompt("اسمك شنو؟", localStorage.getItem("souqna_name") || "") || "").trim();
+    if (!customer_name) return;
+    const customer_phone = cleanPhone(prompt("رقم تلفونك العملت بيهو الطلب؟", localStorage.getItem("souqna_phone") || "") || "");
+    if (customer_phone.length < 10) return alert("اكتب رقم التلفون العملت بيهو الطلب");
+    const rating = Number(prompt("تقييمك كم نجمة؟ من 1 لـ 5", "5"));
+    if (!(rating >= 1 && rating <= 5)) return alert("اختار رقم من 1 لـ 5");
+    const comment = (prompt("رأيك في المتجر (اختياري)", "") || "").trim();
+    try {
+      await callFn({ action: "addReview", merchant_id: p.merchant_id, customer_name, customer_phone, rating, comment });
+      localStorage.setItem("souqna_name", customer_name);
+      localStorage.setItem("souqna_phone", customer_phone);
+      await loadReviews();
+      showToast("⭐ شكراً، اتسجل تقييمك");
+      openProduct(id);
+    } catch (e) { alert(e.message); }
+  };
+  document.getElementById("detailReport").onclick = async () => {
+    const reason = (prompt("سبب البلاغ شنو؟") || "").trim();
+    if (reason.length < 3) return;
+    try {
+      await callFn({ action: "addReport", product_id: id, reason, customer_phone: localStorage.getItem("souqna_phone") || "" });
+      showToast("🚩 وصلنا بلاغك، شكراً");
+    } catch (e) { alert("ما قدرنا نرسل البلاغ: " + e.message); }
+  };
+  const featBtn = document.getElementById("detailFeatured");
+  if (featBtn) featBtn.onclick = async () => {
+    try {
+      await callFn({ action: "adminSetFeatured", product_id: id, is_featured: !p.is_featured });
+      await refreshData();
+      showToast(p.is_featured ? "اتشال التمييز" : "⭐ بقى منتج مميز");
+      openProduct(id);
+    } catch (e) { alert(e.message); }
+  };
+};
+function productForm(p) {
+  const editing = !!p;
+  const cats = [...new Set([...document.querySelectorAll(".cat p")].map(x => x.textContent.trim()).concat(products.map(x => x.category), p?.category || []).filter(Boolean))];
+  showAuth(`
+    <p style="font-size:18px;color:#063F3C"><b>${editing ? "✏️ تعديل منتج" : "➕ منتج جديد"}</b></p>
+    <input id="pName" maxlength="80" placeholder="اسم المنتج" value="${esc(p?.name || "")}" style="${inp}">
+    <input id="pPrice" type="number" min="1" placeholder="السعر بالجنيه" value="${esc(p?.price ?? "")}" style="${inp}">
+    <input id="pOldPrice" type="number" min="0" placeholder="السعر قبل الخصم (اختياري)" value="${esc(p?.old_price || "")}" style="${inp}">
+    <select id="pCategory" style="${inp}"><option value="">اختار التصنيف</option>${cats.map(c => `<option value="${esc(c)}" ${normCat(c) === normCat(p?.category) ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+    <input id="pStock" type="number" min="0" placeholder="الكمية المتوفرة" value="${esc(p?.stock ?? "")}" style="${inp}">
+    <input id="pOptions" maxlength="500" placeholder="الخيارات مفصولة بفاصلة، مثال: صغير, وسط, كبير (اختياري)" value="${esc(p?.options || "")}" style="${inp}">
+    <label style="display:block;background:#fff;border:2px dashed #063F3C;border-radius:12px;padding:16px;text-align:center;color:#063F3C;font-weight:bold;margin:6px 0;cursor:pointer">📷 اختار صورة المنتج من المعرض<input id="pImageFile" type="file" accept="image/jpeg,image/png,image/webp" style="display:none"></label>
+    <img id="pPreview" style="display:none;width:100%;max-height:220px;object-fit:contain;border-radius:12px;background:#fff">
+    <textarea id="pDesc" maxlength="1000" placeholder="وصف المنتج (اختياري)" style="${inp}">${esc(p?.description || "")}</textarea>
+    <button id="doSaveProduct" style="${btn}">${editing ? "حفظ التعديل" : "نشر المنتج"}</button>
+    ${editing ? `<button id="doDeleteProduct" style="${btnDanger}">🗑️ حذف المنتج</button>` : ""}
+    <button id="backHome" style="${btn2}">رجوع</button>`);
+  const preview = document.getElementById("pPreview");
+  const fileInput = document.getElementById("pImageFile");
+  let imageUrl = p ? imgOf(p) : "";
+  if (imageUrl) { preview.src = imageUrl; preview.style.display = "block"; }
+  preview.onerror = () => preview.style.display = "none";
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files[0];
+    if (file) { preview.src = URL.createObjectURL(file); preview.style.display = "block"; }
+  });
+  document.getElementById("backHome").onclick = editing ? showMyProducts : merchantHome;
+  document.getElementById("doSaveProduct").onclick = async e => {
+    const name = document.getElementById("pName").value.trim();
+    const price = Math.round(Number(document.getElementById("pPrice").value));
+    const oldPrice = Math.round(Number(document.getElementById("pOldPrice").value) || 0);
+    const stock = Math.max(0, Math.round(Number(document.getElementById("pStock").value) || 0));
+    if (!name || !(price > 0)) return alert("اكتب اسم المنتج وسعر صاح");
+    if (oldPrice && oldPrice <= price) return alert("السعر قبل الخصم لازم يكون أكبر من السعر الحالي");
+    const rawFile = fileInput.files[0];
+    if (rawFile && !["image/jpeg", "image/png", "image/webp"].includes(rawFile.type)) return alert("اختار صورة jpg أو png أو webp بس");
+    const saveBtn = e.target;
+    saveBtn.disabled = true;
+    try {
+      if (rawFile) {
+        saveBtn.textContent = "جاري رفع الصورة...";
+        const file = await compressImage(rawFile);
+        if (file.size > 3 * 1024 * 1024) throw new Error("الصورة أكبر من 3MB");
+        const uploaded = await storage.createFile(BUCKET, ID.unique(), file,
+          [Permission.read(Role.any()), Permission.delete(Role.user(currentUser.$id))]);
+        imageUrl = `https://fra.cloud.appwrite.io/v1/storage/buckets/${BUCKET}/files/${uploaded.$id}/view?project=6b28fc320004d0ac395c`;
+      }
+      saveBtn.textContent = "جاري الحفظ...";
+      await callFn({
+        action: "saveProduct",
+        product_id: editing ? p.$id : "",
+        name, price, stock,
+        old_price: oldPrice > price ? oldPrice : 0,
+        category: document.getElementById("pCategory").value.trim(),
+        description: document.getElementById("pDesc").value.trim(),
+        options: document.getElementById("pOptions").value.trim(),
+        image_id: imageUrl
+      });
+      await refreshData();
+      showToast(editing ? "✅ اتعدل المنتج" : "✅ اتنشر المنتج: " + name);
+      editing ? showMyProducts() : merchantHome();
+    } catch (err) {
+      alert("ما قدرنا نحفظ المنتج: " + err.message);
+      saveBtn.disabled = false;
+      saveBtn.textContent = editing ? "حفظ التعديل" : "نشر المنتج";
+    }
+  };
+  if (editing) document.getElementById("doDeleteProduct").onclick = async () => {
+    if (!confirm("متأكد داير تحذف " + p.name + "؟")) return;
+    try {
+      await callFn({ action: "deleteProduct", product_id: p.$id });
+      await refreshData();
+      showToast("🗑️ اتحذف المنتج");
+      showMyProducts();
+    } catch (err) { alert("ما قدرنا نحذف: " + err.message); }
+  };
+}
+
+async function showCoupons() {
+  showAuth(`<p style="color:#555">جاري جلب كوبوناتك...</p>`);
+  try {
+    const r = await callFn({ action: "myCoupons" });
+    const list = r.coupons || [];
+    showAuth(`<p style="font-size:18px;color:#063F3C"><b>🎟️ كوبونات الخصم</b></p>
+      <input id="cCode" maxlength="50" placeholder="كود الكوبون، مثال: SOUQNA10" style="${inp};text-transform:uppercase">
+      <input id="cPercent" type="number" min="1" max="90" placeholder="نسبة الخصم %" style="${inp}">
+      <button id="doSaveCoupon" style="${btn}">إضافة الكوبون</button>` +
+      (list.length ? list.map(c => `<div style="background:#fff;border-radius:14px;padding:12px;margin-top:10px;display:flex;justify-content:space-between;align-items:center"><div><b style="color:#063F3C">${esc(c.code)}</b><br><span style="color:#C9A227;font-weight:bold">خصم ${c.percent}%</span></div><button data-del-coupon="${c.$id}" style="border:1px solid #c0392b;background:#fff;color:#c0392b;border-radius:10px;padding:9px 14px;font-weight:bold;font-family:Tahoma,Arial">حذف</button></div>`).join("") : `<p style="color:#555;margin-top:12px">ما عندك كوبونات لسه.</p>`) +
+      `<button id="backHome" style="${btn2}">رجوع</button>`);
+    document.getElementById("backHome").onclick = merchantHome;
+    document.getElementById("doSaveCoupon").onclick = async e => {
+      e.target.disabled = true;
+      try {
+        await callFn({ action: "saveCoupon", code: document.getElementById("cCode").value, percent: document.getElementById("cPercent").value });
+        showToast("🎟️ اتعمل الكوبون");
+        showCoupons();
+      } catch (err) { alert(err.message); e.target.disabled = false; }
+    };
+    authBox.querySelectorAll("[data-del-coupon]").forEach(b => b.onclick = async () => {
+      if (!confirm("تحذف الكوبون دا؟")) return;
+      try { await callFn({ action: "deleteCoupon", coupon_id: b.dataset.delCoupon }); showCoupons(); }
+      catch (err) { alert(err.message); }
+    });
+  } catch (e) { alert("ما قدرنا نجيب الكوبونات: " + e.message); merchantHome(); }
+}
+
+function merchantHome() {
+  if (!myMerchant) {
+    showAuth(`<p style="color:#063F3C">حسابك موجود، باقي تكمل بيانات متجرك:</p><input id="cStore" maxlength="60" placeholder="اسم المتجر" style="${inp}"><input id="cCity" maxlength="60" placeholder="المدينة / الحي" style="${inp}"><input id="cPhone" type="tel" placeholder="رقم الواتساب" style="${inp}"><button id="doComplete" style="${btn}">إكمال تسجيل المتجر</button><button id="doLogout" style="${btn2}">تسجيل الخروج</button>`);
+    document.getElementById("doComplete").onclick = async e => {
+      const name = document.getElementById("cStore").value.trim();
+      const city = document.getElementById("cCity").value.trim();
+      const phone = cleanPhone(document.getElementById("cPhone").value);
+      if (!name || !city || phone.length < 10) return alert("املأ كل الخانات صاح");
+      e.target.disabled = true;
+      try {
+        await callFn({ action: "registerMerchant", name, city, phone });
+        await loadMe(); merchantHome();
+      } catch (err) { alert("ما قدرنا نكمل التسجيل: " + err.message); e.target.disabled = false; }
+    };
+  } else {
+    const approved = (myMerchant.status || "").trim() === "approved";
+    const lowBalance = approved && !(myBalance == null ? hasCredit(myMerchant) : Number(myBalance) > 0);
+    showAuth(`<p style="font-size:18px;color:#063F3C"><b>${esc(myMerchant.name)}</b> • ${esc(myMerchant.city || "")} ${ratingOf(myMerchant.$id)}</p><p style="color:#555">${approved ? "✅ متجرك موافق عليهو وشغال" : "⏳ متجرك في انتظار الموافقة"}</p><p style="color:#555">رصيدك: <b>${myBalance == null ? "—" : money(myBalance) + " جنيه"}</b> • رسوم التوصيل: <b>${Number(myMerchant.delivery_fee) > 0 ? money(myMerchant.delivery_fee) + " جنيه" : "مجاناً"}</b></p>${lowBalance ? `<p style="color:#c0392b">⚠️ رصيدك خلص، منتجاتك ما حتظهر للزبائن لحدي ما تشحن</p>` : ""}${approved ? `<button id="goAddProduct" style="${btn}">➕ إضافة منتج</button><button id="goMyProducts" style="${btn2}">📦 منتجاتي</button><button id="goOrders" style="${btn2}">🧾 طلباتي وتأكيدها</button><button id="goCoupons" style="${btn2}">🎟️ كوبونات الخصم</button><button id="goDeliveryFee" style="${btn2}">🚚 رسوم التوصيل</button><button id="shareMyStore" style="${btn2}">🔗 شارك رابط متجري</button>` : ""}<button id="doLogout" style="${btn2}">تسجيل الخروج</button>`);
+    if (approved) {
+      document.getElementById("goAddProduct").onclick = () => productForm(null);
+      document.getElementById("goMyProducts").onclick = showMyProducts;
+      document.getElementById("goOrders").onclick = showOrders;
+      document.getElementById("goCoupons").onclick = showCoupons;
+      document.getElementById("goDeliveryFee").onclick = async () => {
+        const answer = prompt("رسوم التوصيل كم جنيه؟ اكتب 0 لو التوصيل مجاناً", String(Number(myMerchant.delivery_fee) || 0));
+        if (answer === null) return;
+        try {
+          const r = await callFn({ action: "setDeliveryFee", delivery_fee: answer });
+          myMerchant.delivery_fee = r.delivery_fee;
+          await refreshData();
+          showToast("🚚 اتحدثت رسوم التوصيل");
+          merchantHome();
+        } catch (err) { alert(err.message); }
+      };
+      document.getElementById("shareMyStore").onclick = () => shareText(myMerchant.name, "شوف منتجات " + myMerchant.name + " في سوقنا", storeLink(myMerchant.$id));
+    }
+  }
+  document.getElementById("doLogout").onclick = async () => {
+    await account.deleteSession("current");
+    currentUser = null; myMerchant = null;
+    merchantBtn.textContent = "🏪 أنا تاجر";
+    authBox.style.display = "none";
+  };
+}
+draw();
