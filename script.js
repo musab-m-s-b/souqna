@@ -757,7 +757,7 @@ async function loadReviews() {
 loadReviews();
 cart.forEach(i => { if (!i.key) i.key = i.id + "|" + (i.variant || ""); });
 
-function draw() {
+draw = function() { 
   const q = input.value.trim();
   document.getElementById("clearStore").style.display = storeFilter ? "block" : "none";
   let list = products.filter(p => {
