@@ -816,7 +816,7 @@ window.changeQty = (key, d) => {
 };
 
 const couponByMerchant = {};
-function drawCart() {
+drawCart = function() { 
   const items = document.getElementById("cartItems");
   if (!cart.length) { items.innerHTML = "<p style='text-align:center;color:#888'>سلتك فاضية، ضيف منتج أول</p>"; return; }
   const groups = {};
