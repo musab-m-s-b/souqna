@@ -950,7 +950,7 @@ window.openProduct = id => {
     } catch (e) { alert(e.message); }
   };
 };
-function productForm(p) {
+productForm = function(p) {
   const editing = !!p;
   const cats = [...new Set([...document.querySelectorAll(".cat p")].map(x => x.textContent.trim()).concat(products.map(x => x.category), p?.category || []).filter(Boolean))];
   showAuth(`
@@ -1056,7 +1056,7 @@ async function showCoupons() {
   } catch (e) { alert("ما قدرنا نجيب الكوبونات: " + e.message); merchantHome(); }
 }
 
-function merchantHome() {
+merchantHome = function() {
   if (!myMerchant) {
     showAuth(`<p style="color:#063F3C">حسابك موجود، باقي تكمل بيانات متجرك:</p><input id="cStore" maxlength="60" placeholder="اسم المتجر" style="${inp}"><input id="cCity" maxlength="60" placeholder="المدينة / الحي" style="${inp}"><input id="cPhone" type="tel" placeholder="رقم الواتساب" style="${inp}"><button id="doComplete" style="${btn}">إكمال تسجيل المتجر</button><button id="doLogout" style="${btn2}">تسجيل الخروج</button>`);
     document.getElementById("doComplete").onclick = async e => {
@@ -1155,8 +1155,8 @@ function bindTopup() {
   };
 }
 
-function merchantHome() {
-  if (!myMerchant) {
+merchantHome = function() {
+ if (!myMerchant) {
     showAuth(`<p style="color:#063F3C">حسابك موجود، باقي تكمل بيانات متجرك:</p><input id="cStore" maxlength="60" placeholder="اسم المتجر" style="${inp}"><input id="cCity" maxlength="60" placeholder="المدينة / الحي" style="${inp}"><input id="cPhone" type="tel" placeholder="رقم الواتساب" style="${inp}"><button id="doComplete" style="${btn}">إكمال تسجيل المتجر</button><button id="doLogout" style="${btn2}">تسجيل الخروج</button>`);
     document.getElementById("doComplete").onclick = async e => {
       const name = document.getElementById("cStore").value.trim();
@@ -1213,7 +1213,7 @@ function merchantHome() {
   };
 }
 
-async function showAdmin() {
+showAdmin = async function() {
   showAuth(`<p style="color:#555">جاري جلب البيانات...</p>`);
   try {
     const r = await callFn({ action: "adminList" });
