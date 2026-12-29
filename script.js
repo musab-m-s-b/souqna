@@ -1294,27 +1294,3 @@ showAdmin = async function() {
   } catch (e) { alert("ما قدرنا نفتح لوحة الأدمن: " + e.message); }
 }
 adminBtn.onclick = showAdmin;
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js');
-}
-
-let deferredPrompt;
-const btn = document.getElementById('installBtn');
-
-window.addEventListener('beforeinstallprompt', e => {
-  e.preventDefault();
-  deferredPrompt = e;
-  btn.style.display = 'block';
-});
-
-btn.addEventListener('click', async () => {
-  if (!deferredPrompt) return;
-  deferredPrompt.prompt();
-  await deferredPrompt.userChoice;
-  deferredPrompt = null;
-  btn.style.display = 'none';
-});
-
-window.addEventListener('appinstalled', () => {
-  btn.style.display = 'none';
-});
